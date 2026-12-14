@@ -181,3 +181,22 @@ class RemovedOutcome(Automation):
         self.assertEqual(r.status_code, 200, r.text)
         r = self.client.put(self.url + "/rules/" + rule, json=dict(RULE, outcome="Gone", version=2))
         self.assertEqual(r.status_code, 422)  # a new outcome name must still exist
+
+
+class DeleteRule(Automation):
+    def delete(self, rule, version, client=None):
+        return (client or self.client).delete(self.url + "/rules/" + rule, params={"version": version})
+
+    def test_owner_deletes_rule_and_its_queued_jobs_are_suppressed(self):
+        rule = self.post("/rules", RULE)["id"]
+        job = self.jobs(self.call("a"))["whatsapp"]
+        staff, _ = self.staff()
+        self.assertEqual(self.delete(rule, 1, staff).status_code, 403)
+        self.assertEqual(self.delete(rule, 2).status_code, 409)  # stale version
+        other = "/api/spaces/" + self.create("Other")
+        self.assertEqual(self.client.delete(other + "/rules/" + rule, params={"version": 1}).status_code, 404)
+        self.assertEqual(self.delete(rule, 1).status_code, 200)
+        self.assertEqual(self.state()["rules"], [])
+        self.assertEqual(self.deliver(job), "suppressed")
+        self.assertIn("rule.deleted", [a["event"] for a in self.state()["audit"]])
+        self.assertEqual(self.jobs(self.call("b"))["whatsapp"]["message"], None)  # no rules left: plain job again

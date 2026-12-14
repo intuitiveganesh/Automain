@@ -86,7 +86,7 @@ Inspect `/openapi.json` for typed request bodies. Browser mutations require `X-V
 | `/campaigns` and `/campaigns/{id}/{run,pause,cancel}` | Manage practice batches |
 | `/settings`, `/invitations`, `/members/{id}/revoke` | Configure integrations and access |
 | `/jobs/{id}/practice` | Local delivery result |
-| `/rules`, `/rules/{id}`, `/rules/preview` | Owner message rules and a side-effect-free template preview |
+| `/rules`, `/rules/{id}` (PUT, DELETE with `?version=`), `/rules/preview` | Owner message rules, deletion, and a side-effect-free template preview |
 | `/inbox`, `/inbox.csv` | Follow-up inbox with state, priority, owner, language and search filters; CSV of the same rows |
 | `/tasks/{id}/draft` | Copy-only follow-up message in the call's language. Nothing is sent |
 | `/orders`, `/orders/{id}/practice`, `/orders/{id}/checkout` | Order creation and disjoint settlement paths |

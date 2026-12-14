@@ -149,6 +149,10 @@ try {
     await send({name:'Callback note',outcome:'1',action:'0',template:'Hi {name}, we will call back.',delay:'10',active:'on'});
     assert.deepEqual([app.state().rules[0].outcome,app.state().rules[0].delay],['Callback',600]);
     assert(el('workspace').innerHTML.includes('Callback note'));
+    await click('rule:'+app.state().rules[0].id);
+    await click('delrule:'+app.state().rules[0].id);
+    await send();
+    assert.equal(app.state().rules.length,0);
     await click('go:6');
     await click('buy:Pack');
     await send();

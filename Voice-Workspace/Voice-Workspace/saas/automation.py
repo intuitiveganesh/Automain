@@ -122,6 +122,18 @@ def save(request: Request, space: str, data: Rule, ident: str = ""):
         return {"id": ident}
 
 
+@router.delete(PREFIX+"/rules/{ident}")
+def delete(request: Request, space: str, ident: str, version: int):
+    """Owner removes a rule. Jobs it already queued are suppressed at delivery because the rule is gone."""
+    with tx() as db:
+        user = member(db, request, space, True)
+        one(db, "SELECT id FROM rules WHERE space=? AND id=?", space, ident)
+        removed = db.execute("DELETE FROM rules WHERE space=? AND id=? AND version=?", (space, ident, version))
+        require(removed.rowcount, "Rule changed. Refresh before deleting.", 409)
+        audit(db, space, user["id"], "rule.deleted", ident)
+        return {"deleted": ident}
+
+
 @router.post(PREFIX+"/rules/preview")
 def preview(request: Request, space: str, data: Preview):
     with tx(False) as db:

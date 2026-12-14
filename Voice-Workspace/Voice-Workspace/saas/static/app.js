@@ -485,7 +485,8 @@ function editRule(id){
         `<div class="line wrap">${fields.map(f=>btn('{'+f+'}','chip:'+f,'chip')).join('')}</div>`+
         `<div class="feature green" id="rulepreview" aria-live="polite">Preview loads here.</div>`+
         `<label>Wait before sending · minutes<input name="delay" type="number" min="0" max="10080" step="any" value="${r.delay/60}"></label>`+
-        check('Active','active',r.active)+info('WhatsApp messages still need the contact’s WhatsApp opt-in. Nothing leaves the app in practice mode.'),
+        check('Active','active',r.active)+info('WhatsApp messages still need the contact’s WhatsApp opt-in. Nothing leaves the app in practice mode.')+
+        (id?btn('Delete this rule','delrule:'+id,'link'):''),
         'Save rule',async x=>{
             await api(base()+'/rules'+(id?'/'+id:''),id?'PUT':'POST',{name:x.name,outcome:outs[x.outcome],action:acts[x.action],
                 template:x.template,delay:Math.round(Number(x.delay||0)*60),active:!!x.active,version:r.version});
@@ -493,6 +494,13 @@ function editRule(id){
         });
     $('ruletemplate').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>safely(preview),300)};
     return preview();
+}
+function deleteRule(id){
+    const r=by(t.rules,id);
+    panel('Delete rule',info('Delete “'+esc(r.name)+'”? Messages it already queued will not be delivered.','amber'),'Delete rule',async()=>{
+        await api(base()+'/rules/'+id+'?version='+r.version,'DELETE');
+        await refresh(5,'Rule deleted');
+    });
 }
 async function preview(){
     const box=$('ruletemplate'), out=$('rulepreview');
@@ -517,7 +525,7 @@ const handlers={
     template:i=>editAgent('',i),agent:editAgent,lead:editLead,test,detail,task:editTask,
     tasks:()=>panel('Follow-ups',tasksHTML(t.tasks)),campaign,batch,
     results:id=>panel('Campaign results',callRows(t.calls.filter(c=>c.campaign===id))),
-    rules,rule:editRule,chip,preview,resolve,draft,copy,tab:k=>{view.tab=k;return loadInbox()},job:id=>panel('Practice delivery',info('Simulate an acknowledgement or retryable failure. No message will leave the app.')+
+    rules,rule:editRule,delrule:deleteRule,chip,preview,resolve,draft,copy,tab:k=>{view.tab=k;return loadInbox()},job:id=>panel('Practice delivery',info('Simulate an acknowledgement or retryable failure. No message will leave the app.')+
         btn('Simulate delivery','deliver:'+id+':ok','primary')+btn('Simulate failure','deliver:'+id+':fail')),
     deliver:async(id,result)=>{const j=await post('/jobs/'+id+'/practice',{success:result==='ok'});await refresh(5,'Action '+j.status)},
     ledger:()=>panel('Latest 100 entries',t.ledger.map(l=>item(l.event.split('/')[0],stamp(l.at),pill((l.delta>=0?'+':'−')+dur(Math.abs(l.delta))))).join('')),
