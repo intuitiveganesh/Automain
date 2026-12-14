@@ -28,9 +28,18 @@ class Matching(unittest.TestCase):
         self.assertIs(knowledge.match(rate, "दराबद्दल सांगा"), rate["knowledge"][0])  # vowel-sign suffix still matches
         stop = {"escalation": {"keywords": ["बस"], "on_unanswered": False}}
         self.assertIsNone(knowledge.escalate(stop, "मैं बस्ती से हूँ", None))
-        self.assertIsNone(knowledge.match({"knowledge": [{"id": "k", "question": "q", "answer": "a", "keywords": ["क"]}]}, "क़िला"))
         self.assertIsNone(knowledge.match({"knowledge": [{"id": "n", "question": "q", "answer": "a", "keywords": ["१०"]}]}, "१००० रुपये"))
         self.assertEqual(knowledge.escalate(CONFIG, "मला तक्रारी करायच्या आहेत", None), "Caller said “तक्रार”")
+
+    def test_nukta_and_zero_width_spellings_match(self):
+        with_nukta = {"knowledge": [{"id": "f", "question": "q", "answer": "a", "keywords": ["फ़ीस"]}]}
+        self.assertIs(knowledge.match(with_nukta, "फीस कितनी है"), with_nukta["knowledge"][0])
+        self.assertIs(knowledge.match(CONFIG, "फ़ीस कितनी है"), FEES)  # keyword फीस, caller typed फ़ीस
+        self.assertIs(knowledge.match(CONFIG, "\u092b\u093c\u0940\u0938 बताइए"), FEES)  # decomposed nukta
+        zwj = {"knowledge": [{"id": "z", "question": "q", "answer": "a", "keywords": ["कऱ्या"]}]}
+        self.assertIs(knowledge.match(zwj, "कर्\u200dया"), zwj["knowledge"][0])  # Marathi ऱ्या typed as र्‍या
+        joined = {"knowledge": [{"id": "j", "question": "q", "answer": "a", "keywords": ["र्या"]}]}
+        self.assertIs(knowledge.match(joined, "र्\u200dया"), joined["knowledge"][0])  # ZWJ ignored
 
     def test_tie_break_and_question_text(self):
         both = "fee hours"

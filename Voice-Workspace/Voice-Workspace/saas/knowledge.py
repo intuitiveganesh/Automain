@@ -11,15 +11,21 @@ WORD = re.compile(r"[\wऀ-ॣ०-ॿ]+")
 DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 
 
+# Callers type फ़ीस and फीस interchangeably, and zero-width joiners only change how letters are drawn.
+FOLD = str.maketrans("", "", "\u093c\u200c\u200d")
+
+
 def words(text):
-    return WORD.findall(unicodedata.normalize("NFC", text).casefold())
+    # Decompose first so letters like ऱ and फ़ split into base letter plus nukta, fold, then recompose.
+    folded = unicodedata.normalize("NFD", text).casefold().translate(FOLD)
+    return WORD.findall(unicodedata.normalize("NFC", folded))
 
 
 def suffixed(word, keyword):
-    """A Devanagari word with a suffix after the keyword. A virama or nukta next would change the keyword's last
-    letter (दर is not दर्द), and digits stay whole numbers (१० is not १०००)."""
+    """A Devanagari word with a suffix after the keyword. A virama next would change the keyword's last letter
+    (दर is not दर्द), and digits stay whole numbers (१० is not १०००). Nukta is folded away before this."""
     return (DEVANAGARI.match(keyword) is not None and word.startswith(keyword) and not keyword[-1].isdigit()
-            and word[len(keyword)] not in "\u094d\u093c")
+            and word[len(keyword)] != "\u094d")
 
 
 def contains(haystack, phrase):
