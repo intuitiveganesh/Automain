@@ -124,18 +124,18 @@ class Ops(Base):
         self.assertEqual(self.sql("SELECT count(*) FROM cost_rates")[0][0], 0)
         self.assertEqual(self.sql("SELECT count(*) FROM call_costs")[0][0], 0)
         self.assertEqual(sorted(r[0] for r in self.sql("SELECT item FROM call_unpriced")),
-                         ["llm_input_token", "llm_output_token", "stt_second", "telephony_second", "tts_character",
+                         ["llm_input_1k_tokens", "llm_output_1k_tokens", "stt_second", "telephony_second", "tts_character",
                           "whatsapp_utility"])
         money = self.operator("GET", "/scorecard?days=7")["money"]
         self.assertEqual((money["unpriced_calls"], money["cost_millipaise"]), (1, 0))
 
     def test_cost_math_in_exact_millipaise_and_margin(self):
-        self.operator("PUT", "/costs/rates", {"rates": {"stt_second": 500, "llm_input_token": 1,
-                      "llm_output_token": 3, "tts_character": 2, "telephony_second": 700}})
+        self.operator("PUT", "/costs/rates", {"rates": {"stt_second": 500, "llm_input_1k_tokens": 1000,
+                      "llm_output_1k_tokens": 3000, "tts_character": 2, "telephony_second": 700}})
         call = self.call("a", "outbound")
         self.record(call, USAGE, None, None)
         lines = dict(self.sql("SELECT item,millipaise FROM call_costs WHERE call_id=?", call))
-        self.assertEqual(lines, {"stt_second": 60000, "llm_input_token": 3000, "llm_output_token": 1200,
+        self.assertEqual(lines, {"stt_second": 60000, "llm_input_1k_tokens": 3000, "llm_output_1k_tokens": 1200,
                                  "tts_character": 1800, "telephony_second": 87500})
         self.assertEqual(self.sql("SELECT item FROM call_unpriced"), [("whatsapp_utility",)])  # no rate for it
         # Billed: the practice call debited its seconds; a paid Pack order sets the price per minute.
@@ -156,6 +156,17 @@ class Ops(Base):
         rates = {r["item"]: r["millipaise"] for r in self.operator("GET", "/costs")["rates"]}
         self.assertIsNone(rates["stt_second"])
         self.assertEqual(solutions.plans()["Pack"]["paise"], 39900)
+
+    def test_llm_tokens_priced_per_thousand(self):
+        # 0.6 millipaise a token is 600 per 1,000 tokens: 12,345 tokens cost 7,407 millipaise (7,407.0 exactly);
+        # 12,346 output tokens at 1,999 per 1,000 cost 24,679.654 and are floored to 24,679.
+        self.operator("PUT", "/costs/rates", {"rates": {"llm_input_1k_tokens": 600, "llm_output_1k_tokens": 1999}})
+        call = self.call("a", "outbound")
+        self.record(call, {"llm_input_tokens": 12345, "llm_output_tokens": 12346}, None, None)
+        self.assertEqual(dict(self.sql("SELECT item,millipaise FROM call_costs WHERE call_id=?", call)),
+                         {"llm_input_1k_tokens": 7407, "llm_output_1k_tokens": 24679})
+        self.assertEqual(self.sql("SELECT units FROM call_costs WHERE item='llm_input_1k_tokens'"), [(12345,)])
+        self.operator("PUT", "/costs/rates", {"rates": {"llm_input_token": 1}}, status=422)  # old per-token name
 
     def test_operator_only_and_owner_sees_no_money(self):
         client, other = self.owner_client()
@@ -179,7 +190,7 @@ class Ops(Base):
         self.operator("PUT", "/costs/rates", {"rates": {"hosting": 1}}, status=422)
         self.operator("PUT", "/costs/balances/hosting", {"balance_paise": 1}, status=404)
         self.operator("PUT", "/costs/rates", {"rates": {"stt_second": 2}})
-        self.operator("PUT", "/costs/rates", {"rates": {"stt_second": 2, "llm_input_token": None}})  # no change
+        self.operator("PUT", "/costs/rates", {"rates": {"stt_second": 2, "llm_input_1k_tokens": None}})  # no change
         events = self.sql("SELECT event,target FROM audit WHERE space IS NULL")
         self.assertEqual(events, [("ops.rate", "stt_second=2")])
 

@@ -300,12 +300,12 @@ try {
     // Platform admin ops: no rates by default, the operator enters them; a low balance shows the banner.
     assert(el('box').innerHTML.includes('Provider balances') && el('box').innerHTML.includes('No rate set') && !el('box').innerHTML.includes('Low provider balance'));
     await click('opsrates');
-    assert(el('box').innerHTML.includes('Telephony · per second · millipaise<input name="telephony_second"'));
+    assert(el('box').innerHTML.includes('Telephony · per second · millipaise<input name="telephony_second"') && el('box').innerHTML.includes('Language model input · per 1,000 tokens · millipaise<input name="llm_input_1k_tokens"'));
     await send({telephony_second:'700',stt_second:'1.5'});
     assert.equal(el('toast').textContent,'Invalid input');
-    await send({telephony_second:'700'});
+    await send({telephony_second:'700',llm_input_1k_tokens:'600'});
     assert.equal(el('toast').textContent,'Cost rates saved');
-    assert(el('box').innerHTML.includes('Scorecard · all workspaces') && el('box').innerHTML.includes('<span class="pill blue">700</span>'));
+    assert(el('box').innerHTML.includes('Scorecard · all workspaces') && el('box').innerHTML.includes('<span class="pill blue">700</span>') && el('box').innerHTML.includes('<span class="pill blue">600</span>'));
     await click('opsbalance:telephony');
     await send({rupees:'400'});
     assert(el('box').innerHTML.includes('role="alert">Low provider balance: Telephony about ₹400'));

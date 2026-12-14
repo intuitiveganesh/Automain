@@ -1,6 +1,8 @@
 """Recordings, cost ledger, scorecard and provider balance alert (W5). Contract: ARCHITECTURE-R4.md, Ops.
 
 Money is integers only: rates in millipaise per unit (operator-set, no defaults), balances in paise.
+LLM tokens are priced per 1,000 tokens (one token costs well under 1 millipaise); each such line's cost is
+units × rate ÷ 1000, floored to whole millipaise (the loss is under 1 millipaise per line).
 Provider costs, prices and margin are operator-only; workspace members see quality numbers only.
 Never log or audit the S3 secret, a presigned link, a phone number or a transcript.
 """
@@ -24,12 +26,13 @@ KEEP = 90 * 86400  # recordings are hidden after 90 days (the bucket expires the
 LINK = 1800  # presigned playback links last 30 minutes
 GATE = {"p50_ms": 900, "p95_ms": 1600}  # go-live reply delay target
 # usage field from call.completed -> cost item, grouped by the provider whose prepaid balance pays for it.
-USAGE = {"stt_seconds": "stt_second", "llm_input_tokens": "llm_input_token", "llm_output_tokens": "llm_output_token",
+USAGE = {"stt_seconds": "stt_second", "llm_input_tokens": "llm_input_1k_tokens", "llm_output_tokens": "llm_output_1k_tokens",
          "tts_characters": "tts_character", "telephony_seconds": "telephony_second",
          "whatsapp_utility": "whatsapp_utility", "whatsapp_marketing": "whatsapp_marketing"}
 PROVIDERS = {"telephony": ("telephony_second",), "stt_tts": ("stt_second", "tts_character"),
-             "llm": ("llm_input_token", "llm_output_token"), "whatsapp": ("whatsapp_utility", "whatsapp_marketing")}
-Item = Literal["stt_second", "llm_input_token", "llm_output_token", "tts_character", "telephony_second",
+             "llm": ("llm_input_1k_tokens", "llm_output_1k_tokens"), "whatsapp": ("whatsapp_utility", "whatsapp_marketing")}
+PER_1K = {"llm_input_1k_tokens", "llm_output_1k_tokens"}
+Item = Literal["stt_second", "llm_input_1k_tokens", "llm_output_1k_tokens", "tts_character", "telephony_second",
                "whatsapp_utility", "whatsapp_marketing"]
 S3 = ("VOICE_S3_BUCKET", "VOICE_S3_REGION", "VOICE_S3_KEY_ID", "VOICE_S3_SECRET")
 BUCKET = r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]"  # no dots: virtual-hosted HTTPS needs a plain bucket name
@@ -109,7 +112,7 @@ def record(db, space, call_id, usage, recording, latency):
             units = usage.get(field) or 0
             if units and item in rates:
                 db.execute("INSERT INTO call_costs VALUES(?,?,?,?,?,?)",
-                           (space, call_id, item, units, units * rates[item], at))
+                           (space, call_id, item, units, units * rates[item] // (1000 if item in PER_1K else 1), at))
             elif units:
                 db.execute("INSERT INTO call_unpriced VALUES(?,?,?,?)", (space, call_id, item, units))
         alert(db, "control-plane")

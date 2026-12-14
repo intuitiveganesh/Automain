@@ -730,7 +730,7 @@ function chip(f){
 // --- W5 ops ---
 // Recording player, the owners' Quality card in Reports and the operator's costs, balances and margin.
 // Every number comes from the server; provider costs and margin are only ever fetched by operators.
-const opsItems={stt_second:'Speech to text · per second',llm_input_token:'Language model input · per token',llm_output_token:'Language model output · per token',
+const opsItems={stt_second:'Speech to text · per second',llm_input_1k_tokens:'Language model input · per 1,000 tokens',llm_output_1k_tokens:'Language model output · per 1,000 tokens',
     tts_character:'Text to speech · per character',telephony_second:'Telephony · per second',whatsapp_utility:'WhatsApp utility message · each',whatsapp_marketing:'WhatsApp marketing message · each'},
     opsProviders={telephony:'Telephony',stt_tts:'Speech (STT and TTS)',llm:'Language model',whatsapp:'WhatsApp'},
     perMinute=mp=>mp==null?'—':'₹'+(mp/100000).toFixed(2)+' / min', ms=v=>v==null?'—':v+' ms',
@@ -771,7 +771,7 @@ async function opsAdmin(){
     return {banner,body:`<h3>Provider balances</h3><p class="sub">Estimate: the balance you recorded less ledger costs since then. Unpriced usage is not included.</p>
         ${c.providers.map(p=>{const b=bal[p];return item(opsProviders[p],b?`${money(b.balance_paise)} recorded ${stamp(b.set_at)} · estimate ${money(b.estimate_paise)}`:'Not recorded',
             (b?pill(b.low?'Low':'OK',b.low?'red':'green'):'')+btn('Record balance','opsbalance:'+p))}).join('')}
-        <h3>Cost rates</h3><p class="sub">Millipaise per unit (1,000 millipaise = 1 paisa). Calls using an item with no rate count as unpriced.</p>
+        <h3>Cost rates</h3><p class="sub">Millipaise per unit (1,000 millipaise = 1 paisa); language model tokens per 1,000 tokens. Calls using an item with no rate count as unpriced.</p>
         ${c.rates.map(r=>item(opsItems[r.item],r.updated?'Updated '+stamp(r.updated):'No rate set',pill(r.millipaise==null?'None':r.millipaise.toLocaleString('en-IN'),r.millipaise==null?'amber':'blue'))).join('')}
         ${btn('Edit cost rates','opsrates')}
         <h3>Scorecard · all workspaces</h3>${daysFilter('Scorecard period','opsdays',opsDays)}${qualityRows(s)}
