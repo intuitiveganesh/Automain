@@ -99,7 +99,7 @@ async function boot(target=sid){
     if(!account)return;
     const before=sid;
     sid=by(account.spaces,target)?.id||account.spaces[0]?.id;
-    if(sid!==before) view={tab:'open',owner:'',language:'',q:''};
+    if(sid!==before) view={tab:'open',owner:'',language:'',q:'',shown:50};
     if(!sid){
         t=null;access(`<h1>Set up your workspace</h1><p class="sub">Choose a business name and a trial plan. You can invite staff after setup.</p>
             ${btn('Create workspace','newSpace','primary',11)}${btn('Join with invitation','join')}${btn('Sign out','logout','link')}`);
@@ -420,7 +420,7 @@ function solution(){
         });
 }
 // Follow-up inbox. Filters run on the server so the CSV export matches the list.
-let view={tab:'open',owner:'',language:'',q:''},inboxData={rows:[],counts:{open:0,priority:0,resolved:0}},searchTimer,inboxLoads=0;
+let view={tab:'open',owner:'',language:'',q:'',shown:50},inboxData={rows:[],counts:{open:0,priority:0,resolved:0}},searchTimer,inboxLoads=0;
 const tabs={open:'Open',priority:'Priority',resolved:'Resolved'};
 function inboxQuery(){
     const p=new URLSearchParams({state:view.tab==='resolved'?'resolved':'open',priority:view.tab==='priority'?'1':'0'});
@@ -441,16 +441,18 @@ function inbox(){
 function inboxRows(){
     return inboxData.rows.map(r=>item(r.lead_name,[r.outcome,r.note,r.owner_name||'Unassigned',(r.closed?'Resolved':'Due '+stamp(r.due)),r.language].join(' · '),
         `<div class="line">${r.priority?pill('Priority','red'):''}${btn('Open','task:'+r.id,'link')}${btn(r.closed?'Reopen':'Resolve','resolve:'+r.id,r.closed?'':'primary')}</div>`
-    )).join('')||empty(view.tab==='resolved'?'No resolved follow-ups match.':'Nothing waiting here. New follow-ups appear after each call.');
+    )).join('')+(inboxData.total<=inboxData.rows.length?'':view.shown<200?`<div class="actions sp">${btn('Show more · '+inboxData.rows.length+' of '+inboxData.total,'inboxmore','')}</div>`:
+        `<p class="sub sp">Showing ${inboxData.rows.length} of ${inboxData.total}. Narrow the filters, or export CSV for every row.</p>`)
+    ||empty(view.tab==='resolved'?'No resolved follow-ups match.':'Nothing waiting here. New follow-ups appear after each call.');
 }
 async function loadInbox(){
-    const query=inboxQuery(), mine=++inboxLoads, data=await api(base()+'/inbox?'+query);
+    const query=inboxQuery(), mine=++inboxLoads, data=await api(base()+'/inbox?'+query+'&limit='+view.shown);
     if(mine!==inboxLoads||page!==8)return;  // a newer filter change has its own load
     inboxData=data;
     $('inboxtabs').innerHTML=Object.entries(tabs).map(([k,n])=>btn(n+' '+pill(inboxData.counts[k],k==='priority'?'red':''),'tab:'+k,view.tab===k?'primary':'')).join('');
     $('inboxrows').innerHTML=inboxRows();
     $('inboxcsv').href=base()+'/inbox.csv?'+query;
-    const update=(k,v)=>{view[k]=v;return loadInbox().catch(error=>notify(error.message))};
+    const update=(k,v)=>{view[k]=v;view.shown=50;return loadInbox().catch(error=>notify(error.message))};
     $('inboxowner').onchange=e=>update('owner',e.target.value);
     $('inboxlanguage').onchange=e=>update('language',e.target.value);
     $('inboxq').oninput=e=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>update('q',e.target.value.trim()),250)};
@@ -525,7 +527,7 @@ const handlers={
     template:i=>editAgent('',i),agent:editAgent,lead:editLead,test,detail,task:editTask,
     tasks:()=>panel('Follow-ups',tasksHTML(t.tasks)),campaign,batch,
     results:id=>panel('Campaign results',callRows(t.calls.filter(c=>c.campaign===id))),
-    rules,rule:editRule,delrule:deleteRule,chip,preview,resolve,draft,copy,tab:k=>{view.tab=k;return loadInbox()},job:id=>panel('Practice delivery',info('Simulate an acknowledgement or retryable failure. No message will leave the app.')+
+    rules,rule:editRule,delrule:deleteRule,chip,preview,resolve,draft,copy,tab:k=>{view.tab=k;view.shown=50;return loadInbox()},inboxmore:()=>{view.shown=Math.min(200,view.shown+50);return loadInbox()},job:id=>panel('Practice delivery',info('Simulate an acknowledgement or retryable failure. No message will leave the app.')+
         btn('Simulate delivery','deliver:'+id+':ok','primary')+btn('Simulate failure','deliver:'+id+':fail')),
     deliver:async(id,result)=>{const j=await post('/jobs/'+id+'/practice',{success:result==='ok'});await refresh(5,'Action '+j.status)},
     ledger:()=>panel('Latest 100 entries',t.ledger.map(l=>item(l.event.split('/')[0],stamp(l.at),pill((l.delta>=0?'+':'−')+dur(Math.abs(l.delta))))).join('')),

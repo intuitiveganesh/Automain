@@ -62,9 +62,10 @@ State = Annotated[Literal["open", "resolved", "all"], Query()]
 
 @router.get(PREFIX+"/inbox")
 def inbox(request: Request, space: str, state: State = "open", priority: bool = False,
-          owner: Short = "", language: Short = "", q: Annotated[str, Query(max_length=100)] = ""):
+          owner: Short = "", language: Short = "", q: Annotated[str, Query(max_length=100)] = "",
+          limit: Annotated[int, Query(ge=1, le=200)] = 50, offset: Annotated[int, Query(ge=0)] = 0):
     found, counts, _ = filtered(request, space, state, priority, owner, language, q)
-    return {"rows": found, "counts": counts}
+    return {"rows": found[offset:offset + limit], "total": len(found), "counts": counts}
 
 
 def cell(value):

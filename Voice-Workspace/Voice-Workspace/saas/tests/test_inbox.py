@@ -125,3 +125,18 @@ class Inbox(Base):
             self.assertEqual(outsider.get(self.url + path).status_code, 404, path)
         self.assertEqual(outsider.get(outsider_url + "/tasks/" + row["id"] + "/draft").status_code, 404)
         self.assertEqual(outsider.get(outsider_url + "/inbox").json()["rows"], [])
+
+    def test_paging(self):
+        for i in range(5):
+            lead = self.post("/leads", dict(self.lead, reference=f"page-{i}"))["id"]
+            self.run_call(f"p{i}", lead=lead)
+        first = self.inbox(limit=2)
+        self.assertEqual((len(first["rows"]), first["total"], first["counts"]["open"]), (2, 5, 5))
+        rest = self.inbox(limit=2, offset=2)["rows"] + self.inbox(limit=2, offset=4)["rows"]
+        self.assertEqual(len({r["id"] for r in first["rows"] + rest}), 5)  # pages do not overlap
+        self.assertEqual(self.inbox(limit=2, offset=10)["rows"], [])
+        self.inbox(status=422, limit=0)
+        self.inbox(status=422, limit=201)
+        self.inbox(status=422, offset=-1)
+        csv_rows = self.client.get(self.url + "/inbox.csv", params={"limit": 1}).text.strip().splitlines()
+        self.assertEqual(len(csv_rows), 6)  # the export is never paged
