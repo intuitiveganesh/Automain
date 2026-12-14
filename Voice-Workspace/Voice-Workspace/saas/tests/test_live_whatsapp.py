@@ -1,9 +1,11 @@
 """Live WhatsApp through Meta's Cloud API. Every outbound request is mocked; no network is used."""
 import hashlib
 import hmac
+import io
 import json
 import os
 import secrets
+import signal
 import sqlite3
 from unittest.mock import patch
 
@@ -423,3 +425,60 @@ class Resolve(LiveBase):
         self.http.return_value = httpx.Response(400, json={"error": {"code": 131026}})
         self.assertEqual(whatsapp.run_whatsapp(self.space), "dead")
         self.assertEqual(self.job(self.job_id)["status"], "dead")
+
+
+class Loop(LiveBase):
+    """python whatsapp.py SPACE --loop: one job per tick, clean stop on SIGINT or SIGTERM, nothing personal logged."""
+
+    def run_loop(self, stop_after, sig=signal.SIGTERM):
+        real, sends = whatsapp.run_whatsapp, []
+
+        def tick(space):
+            before = self.http.call_count
+            result = real(space)
+            sends.append(self.http.call_count - before)
+            if len(sends) == stop_after:
+                os.kill(os.getpid(), sig)  # handled at the next instruction, like a real signal
+            return result
+
+        with patch("whatsapp.run_whatsapp", side_effect=tick), patch("sys.stdout", new_callable=io.StringIO) as out:
+            whatsapp.loop(self.space, 0)
+        return sends, out.getvalue()
+
+    def test_one_job_per_tick_until_a_signal(self):
+        self.post("/rules", TEMPLATED)
+        self.queued("a"), self.queued("b")
+        self.http.side_effect = lambda *args, **kwargs: ok("wamid.L%d" % self.http.call_count)
+        before = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)
+        sends, output = self.run_loop(3)
+        self.assertEqual(sends, [1, 1, 0])
+        self.assertEqual(output.count(" sent\n"), 2)
+        self.assertTrue(output.rstrip().endswith("Stopped."))
+        for secret in ("0000012345", "Asha", "Return the call", "test-token", self.secret):
+            self.assertNotIn(secret, output)
+        self.assertEqual((signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)), before)
+        sends, output = self.run_loop(1, signal.SIGINT)
+        self.assertEqual(sends, [0])
+        self.assertNotIn("idle", output)  # quiet ticks are not logged
+
+    def test_errors_are_logged_by_kind_and_the_loop_goes_on(self):
+        calls = []
+
+        def tick(space):
+            calls.append(space)
+            if len(calls) == 2:
+                os.kill(os.getpid(), signal.SIGTERM)
+            raise sqlite3.OperationalError("database is locked")
+
+        with patch("whatsapp.run_whatsapp", side_effect=tick), patch("sys.stdout", new_callable=io.StringIO) as out:
+            whatsapp.loop(self.space, 0)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(out.getvalue().count("error OperationalError"), 2)
+
+    def test_exits_when_the_adapter_is_off(self):
+        for env in ({"VOICE_WHATSAPP": "off"}, {"VOICE_WA_SPACE": "another"}):
+            with patch.dict(os.environ, env), patch("whatsapp.run_whatsapp") as run, \
+                    patch("sys.stdout", new_callable=io.StringIO) as out:
+                whatsapp.loop(self.space, 0)
+            run.assert_not_called()
+            self.assertIn("not configured", out.getvalue())
