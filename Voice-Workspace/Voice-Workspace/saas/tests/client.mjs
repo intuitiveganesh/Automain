@@ -29,11 +29,13 @@ try {
     let cookie='',form,listener;
     const jar={};  // like a browser: keep every cookie by name
     const elements={};
+    let tamper;  // {path, edit}: changes a JSON reply, for data only a live Control Plane call can create
     const fetch=async(path,init)=>{
         assert(path.startsWith('/api/'));
         const reply=await http(origin+path,{...init,headers:{...init.headers,origin,cookie}});
         for(const c of reply.headers.getSetCookie()){const pair=c.split(';')[0];jar[pair.split('=')[0]]=pair}
         cookie=Object.values(jar).join('; ');
+        if(tamper&&path.includes(tamper.path))return new Response(JSON.stringify(tamper.edit(await reply.json())),{status:reply.status});
         return reply;
     };
     const formNode=()=>form={};
@@ -114,6 +116,12 @@ try {
     await click('go:8');
     const open=app.state().tasks.find(v=>!v.closed);
     assert(el('inboxrows').innerHTML.includes('&lt;Sample&gt;'));
+    // W3: callbacks the live agent scheduled show under the follow-ups, escaped; none, no block.
+    assert.equal(el('inboxcallbacks').innerHTML,'');
+    tamper={path:'/inbox?',edit:d=>({...d,callbacks:[{id:'b1',lead:'l',lead_name:'<Cb>',reference:'r-1',at:1765790000,who:'human'}]})};
+    await click('tab:open');
+    tamper=undefined;
+    assert(el('inboxcallbacks').innerHTML.includes('&lt;Cb&gt;') && el('inboxcallbacks').innerHTML.includes('Staff to call'));
     await click('resolve:'+open.id);
     assert(app.state().tasks.every(v=>v.closed));
     await click('tab:resolved');
