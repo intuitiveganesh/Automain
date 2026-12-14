@@ -13,7 +13,10 @@ sel=(title,key,list,v)=>`<label>${title}<select name="${key}">${list.map((x,i)=>
 check=(label,k,v)=>`<label><input name="${k}" type="checkbox" ${v?'checked':''}>${label}</label>`,
 info=(s,c='')=>`<div class="feature ${c}">${s}</div>`,card=s=>`<section class="card inner">${s}</section>`,empty=s=>`<div class="empty">${s}</div>`,head=(s,p,b='')=>`<div class="row pagehead"><div><h1>${s}</h1><p class="sub">${p}</p></div>${b}</div>`,
 
-titles=['Overview','AI agents','Calls','Leads','Campaigns','Automations','Billing','Settings'],
+titles=['Overview','AI agents','Calls','Leads','Campaigns','Automations','Billing','Settings','Inbox'],
+// Sidebar order and icons by page number. Inbox (page 8) sits under Overview.
+order=[0,8,1,2,3,4,5,6,7], icons=[0,1,2,3,4,5,6,7,17],
+mobileTabs=[['Home',0,0],['Inbox',8,17],['Calls',2,2],['Leads',3,3]],
 // Languages, outcomes, actions and templates come from the workspace's solution catalog.
 outcomes=()=>Object.keys(t.solution.outcomes), languages=()=>t.solution.languages, actions=()=>t.solution.actions,
 providers=['LiveKit','Bolna','OmniDimension'], models=['Gemini','OpenAI'],
@@ -107,7 +110,7 @@ async function refresh(next=page,message=''){
         if(error.status===404){ t=null; sid=''; return boot() }
         throw error;
     }
-    go(next); if(message) notify(message);
+    await go(next); if(message) notify(message);
 }
 async function newSpace(){
     const {packs,plans}=await api('/api/solutions'), names=Object.keys(plans);
@@ -128,10 +131,10 @@ function spaces(){
 // Shared shell with desktop and phone navigation
 function nav(){
     const admin=account.operator?btn('Platform admin','admin','navbtn',8):'';
-    return titles.map((n,i)=>!owner()&&[4,5,6].includes(i)?'':(i===4||i===7?`<div class="section eyebrow">${i===4?'Operations':'Manage'}</div>`:'')+
-        btn(n,'go:'+i,'navbtn '+(page===i?'on':''),i)).join('')+admin;
+    return order.map(i=>!owner()&&[4,5,6].includes(i)?'':(i===4||i===7?`<div class="section eyebrow">${i===4?'Operations':'Manage'}</div>`:'')+
+        btn(titles[i],'go:'+i,'navbtn '+(page===i?'on':''),icons[i])).join('')+admin;
 }
-function go(i){
+async function go(i){
     close(); page=+i; filter='';
     const ws=t.workspace;
     $('workspace').innerHTML=`<aside><div class="brand">${brand}Your Brand</div>
@@ -143,12 +146,14 @@ function go(i){
         <div class="mob">${btn(`<span class="brand">${brand}<span class="mobname">${esc(ws.name)}</span></span>`+ic(10),'spaces','ghost')}</div>
         <div class="line">${pill('Pilot','amber')}${btn('Refresh','refresh','ghost desktop')}${btn(initial(account.name),'spaces','avatar')}</div></header>
         <div class="content">${ws.held?'<div class="notice">Practice suspended by the platform operator.</div>':ws.paused?'<div class="notice">Workspace paused. An owner can resume calls in Settings.</div>':''}
-        ${[overview,agents,calls,leads,campaigns,automations,billing,settings][page]()}</div></main>
-        <div class="mobilebar mob">${['Home','Agents','Calls','Leads','More'].map((n,j)=>btn(n,j===4?'more':'go:'+j,Math.min(page,4)===j?'on':'',j===4?19:j)).join('')}</div>`;
+        ${[overview,agents,calls,leads,campaigns,automations,billing,settings,inbox][page]()}</div></main>
+        <div class="mobilebar mob">${mobileTabs.map(([n,p,i])=>btn(n,'go:'+p,page===p?'on':'',i)).join('')+
+            btn('More','more',mobileTabs.some(([,p])=>p===page)?'':'on',19)}</div>`;
     if($('search')) $('search').oninput=e=>{
         filter=e.target.value.toLowerCase();
         $('rows').innerHTML=page===3?leadRows():callRows(t.calls);
     };
+    if(page===8) await loadInbox();
 }
 // Call activity, tasks and CRM
 function overview(){
@@ -164,7 +169,7 @@ function overview(){
         <div class="line">${tile([2,17,3,15][j],['blue','green','violet','amber'][j])}<span class="muted">${n}</span></div>
         <div class="row big number">${[t.calls.length,t.calls.filter(c=>c.outcome==='Booked').length,t.leads.length,dur(t.balance.remaining)][j]}</div></div>`).join('')}</div>
         <div class="split sp">${card('<h2>Call activity</h2><p class="sub">Last seven days · IST</p>'+week)}
-        ${card(`<div class="row"><h2>Follow-ups ${pill(open.length)}</h2>${btn('All tasks','tasks','link')}</div>`+tasksHTML(open.slice(0,4)))}</div>
+        ${card(`<div class="row"><h2>Follow-ups ${pill(open.length)}</h2>${btn('Open inbox','go:8','link')}</div>`+tasksHTML(open.slice(0,4)))}</div>
         <div class="card inner sp"><div class="row"><h2>Recent calls</h2>${btn('View all','go:2','link')}</div>${callRows(t.calls.slice(0,5))}</div>`;
 }
 function tasksHTML(list){
@@ -175,7 +180,7 @@ function tasksHTML(list){
 }
 function editTask(id){
     const task=by(t.tasks,id), inputTime=new Date((task.due+19800)*1000).toISOString().slice(0,16);
-    panel('Follow-up',btn('View conversation','detail:'+task.call,'link',2)+field('Next action','note',task.note)+
+    panel('Follow-up',`<div class="line">${btn('View conversation','detail:'+task.call,'link',2)}${btn('Message draft','draft:'+id,'link',18)}</div>`+field('Next action','note',task.note)+
         sel('Owner','owner',t.members.map(u=>u.name),t.members.findIndex(u=>u.id===task.owner))+
         field('Due in India','due',inputTime,'datetime-local')+check('Completed','closed',task.closed),
         'Save task',async x=>{
@@ -379,6 +384,56 @@ function solution(){
             await refresh(7,'Languages and outcomes saved');
         });
 }
+// Follow-up inbox. Filters run on the server so the CSV export matches the list.
+let view={tab:'open',owner:'',language:'',q:''},inboxData={rows:[],counts:{open:0,priority:0,resolved:0}},searchTimer;
+const tabs={open:'Open',priority:'Priority',resolved:'Resolved'};
+function inboxQuery(){
+    const p=new URLSearchParams({state:view.tab==='resolved'?'resolved':'open',priority:view.tab==='priority'?'1':'0'});
+    for(const k of ['owner','language','q'])if(view[k])p.set(k,view[k]);
+    return p.toString();
+}
+function inbox(){
+    const opt=(list,v,all)=>`<option value="">${all}</option>`+list.map(([id,n])=>`<option value="${esc(id)}" ${v===id?'selected':''}>${esc(n)}</option>`).join('');
+    return head('Inbox','Follow-ups from every call · due times in IST',`<a class="link" id="inboxcsv" href="${base()}/inbox.csv?${inboxQuery()}" download>Export CSV</a>`)+
+        `<div class="filter" id="inboxtabs"></div><div class="filter">
+        <select id="inboxowner" aria-label="Owner">${opt(t.members.map(m=>[m.id,m.name]),view.owner,'All owners')}</select>
+        <select id="inboxlanguage" aria-label="Language">${opt(languages().map(l=>[l,l]),view.language,'All languages')}</select>
+        <input id="inboxq" aria-label="Search inbox" maxlength="100" placeholder="Search caller, reference or next step" value="${esc(view.q)}"></div>`+
+        card('<div id="inboxrows"><p class="sub">Loading follow-ups…</p></div>');
+}
+function inboxRows(){
+    return inboxData.rows.map(r=>item(r.lead_name,[r.outcome,r.note,r.owner_name||'Unassigned',(r.closed?'Resolved':'Due '+stamp(r.due)),r.language].join(' · '),
+        `<div class="line">${r.priority?pill('Priority','red'):''}${btn('Open','task:'+r.id,'link')}${btn(r.closed?'Reopen':'Resolve','resolve:'+r.id,r.closed?'':'primary')}</div>`
+    )).join('')||empty(view.tab==='resolved'?'No resolved follow-ups match.':'Nothing waiting here. New follow-ups appear after each call.');
+}
+async function loadInbox(){
+    inboxData=await api(base()+'/inbox?'+inboxQuery());
+    if(page!==8)return;
+    $('inboxtabs').innerHTML=Object.entries(tabs).map(([k,n])=>btn(n+' '+pill(inboxData.counts[k],k==='priority'?'red':''),'tab:'+k,view.tab===k?'primary':'')).join('');
+    $('inboxrows').innerHTML=inboxRows();
+    $('inboxcsv').href=base()+'/inbox.csv?'+inboxQuery();
+    const update=(k,v)=>{view[k]=v;safely(loadInbox)};
+    $('inboxowner').onchange=e=>update('owner',e.target.value);
+    $('inboxlanguage').onchange=e=>update('language',e.target.value);
+    $('inboxq').oninput=e=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>update('q',e.target.value.trim()),250)};
+}
+async function resolve(id){
+    const r=by(inboxData.rows,id);
+    await api(base()+'/tasks/'+id,'PUT',{owner:r.owner,note:r.note,due:r.due,closed:!r.closed,version:r.version});
+    await refresh(8,r.closed?'Follow-up reopened':'Follow-up resolved');
+}
+async function draft(id){
+    const d=await api(base()+'/tasks/'+id+'/draft');
+    panel('Message draft',info('Copy this message into your own WhatsApp or SMS app. Nothing is sent from here.','blue')+
+        (d.whatsapp_opt_in?'':info('This contact has not opted in to WhatsApp. Use another approved channel.','amber'))+
+        `<label>Message · ${esc(d.language)}<textarea id="draft" class="draft" maxlength="1000">${esc(d.text)}</textarea></label>`+
+        btn('Copy message','copy','primary')+btn('Back to follow-up','task:'+id));
+}
+async function copy(){
+    const box=$('draft');
+    try{await navigator.clipboard.writeText(box.value);notify('Message copied')}
+    catch{box.select?.();notify('Copy is unavailable here. The message is selected for copying.')}
+}
 // Explicit handler map keeps user content out of executable code.
 const handlers={
     admin,hold,
@@ -391,7 +446,7 @@ const handlers={
     template:i=>editAgent('',i),agent:editAgent,lead:editLead,test,detail,task:editTask,
     tasks:()=>panel('Follow-ups',tasksHTML(t.tasks)),campaign,batch,
     results:id=>panel('Campaign results',callRows(t.calls.filter(c=>c.campaign===id))),
-    rules,job:id=>panel('Practice delivery',info('Simulate an acknowledgement or retryable failure. No message will leave the app.')+
+    rules,resolve,draft,copy,tab:k=>{view.tab=k;return loadInbox()},job:id=>panel('Practice delivery',info('Simulate an acknowledgement or retryable failure. No message will leave the app.')+
         btn('Simulate delivery','deliver:'+id+':ok','primary')+btn('Simulate failure','deliver:'+id+':fail')),
     deliver:async(id,result)=>{const j=await post('/jobs/'+id+'/practice',{success:result==='ok'});await refresh(5,'Action '+j.status)},
     ledger:()=>panel('Latest 100 entries',t.ledger.map(l=>item(l.event.split('/')[0],stamp(l.at),pill((l.delta>=0?'+':'−')+dur(Math.abs(l.delta))))).join('')),

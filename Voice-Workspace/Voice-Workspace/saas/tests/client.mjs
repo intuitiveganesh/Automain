@@ -42,17 +42,18 @@ try {
     const app=new Function('document','fetch','FormData','location','setTimeout',
         '"use strict";\n'+source+'\nreturn {state:()=>t, busy:()=>busy, handlers};')
         (document,fetch,formData,{search:''},()=>0);
+    const by=(list,id)=>list.find(v=>v.id===id);
     async function settle(){
         for(let i=0;i<500&&app.busy();i++)await wait(10);
         assert(!app.busy());
-        for(const id of ['workspace','box']){
-            for(const [,action] of el(id).innerHTML.matchAll(/data-action="([^":]+).*?"/g)){
+        for(const id of ['workspace','box','inboxtabs','inboxrows']){
+            for(const [,action] of (el(id).innerHTML??'').matchAll(/data-action="([^":]+).*?"/g)){
                 assert(Object.hasOwn(app.handlers,action),'Unknown action '+action);
             }
         }
     }
     async function click(action){
-        assert((el('workspace').innerHTML+el('box').innerHTML).includes('data-action="'+action+'"'),action);
+        assert(['workspace','box','inboxtabs','inboxrows'].map(id=>el(id).innerHTML??'').join('').includes('data-action="'+action+'"'),action);
         listener({target:{closest:()=>({dataset:{action}})}});
         await settle();
     }
@@ -87,6 +88,21 @@ try {
     await click('batch:'+app.state().campaigns[0].id+':run');
     await send();
     assert.equal(app.state().campaigns[0].done,1);
+    await click('go:8');
+    const open=app.state().tasks.find(v=>!v.closed);
+    assert(el('inboxrows').innerHTML.includes('&lt;Sample&gt;'));
+    await click('resolve:'+open.id);
+    assert(app.state().tasks.every(v=>v.closed));
+    await click('tab:resolved');
+    assert(el('inboxrows').innerHTML.includes('Reopen'));
+    await click('resolve:'+open.id);
+    assert(!by(app.state().tasks,open.id).closed);
+    await click('tab:open');
+    await click('task:'+open.id);
+    await click('draft:'+open.id);
+    assert(el('box').innerHTML.includes('Nothing is sent'));
+    await click('copy');
+    await click('close');
     await click('go:5');
     const job=app.state().jobs[0].id;
     for(const action of ['fail','ok']){await click('job:'+job);await click('deliver:'+job+':'+action)}

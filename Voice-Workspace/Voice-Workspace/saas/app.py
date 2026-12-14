@@ -12,6 +12,7 @@ import identity
 import billing
 import business
 import connectors
+import inbox
 import solutions
 
 
@@ -68,5 +69,6 @@ app.include_router(billing.router)
 app.include_router(business.router)
 app.include_router(connectors.router)
 app.include_router(solutions.router)
+app.include_router(inbox.router)
 app.mount("/", StaticFiles(directory=core.ROOT / "static", html=True), name="web")
 
