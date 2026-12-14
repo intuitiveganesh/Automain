@@ -463,6 +463,17 @@ class Unreached(Live):
             db.execute("UPDATE live_audience SET updated=updated-3601 WHERE intent=?", (intent,))
         self.assertEqual(self.start(campaign, "released").status_code, 200)
 
+    def test_the_hold_limit_counts_from_the_timeout_not_from_when_it_was_noticed(self, post):
+        second = self.lead("Second", "l-2", phone=OTHER)
+        with core.tx() as db:
+            db.execute("UPDATE grants SET remaining=100")
+        campaign, intent = self.dial(post, [self.lead_id, second])
+        os.environ["VOICE_CP_HOLD_MAX"] = "3600"
+        with core.tx() as db:  # nobody looked for a long time: the call timed out 1800 s after dialing, long ago
+            db.execute("UPDATE live_audience SET updated=updated-1800-3601 WHERE intent=?", (intent,))
+        post.return_value = reply(ACCEPTED | {"call_id": "c_live2"})
+        self.assertEqual(self.start(campaign, "late").status_code, 200)  # the hold limit has already passed
+
     def test_a_call_never_accepted_holds_nothing_after_the_timeout(self, post):
         second = self.lead("Second", "l-2", phone=OTHER)
         with core.tx() as db:

@@ -197,9 +197,10 @@ def unreached(db, space, tenant, data):
     return {"intent": data.intent_id, "reason": data.reason}
 
 
-def mark_unreached(db, space, intent, reason, remote=None):
+def mark_unreached(db, space, intent, reason, remote=None, at=None):
+    """at: when it became unreached (the moment of the timeout); defaults to now."""
     db.execute("UPDATE live_audience SET state='unreached',reason=?,remote=coalesce(?,remote),updated=? "
-               "WHERE space=? AND intent=?", (reason, remote, now(), space, intent["intent"]))
+               "WHERE space=? AND intent=?", (reason, remote, now() if at is None else at, space, intent["intent"]))
     db.execute("UPDATE audience SET state='unreached' WHERE space=? AND campaign=? AND lead=?",
                (space, intent["campaign"], intent["lead"]))
     audit(db, space, ACTOR, "cp.intent_unreached", intent["intent"] + "/" + reason)
@@ -212,7 +213,8 @@ def expire(db, space):
     campaign runs and when the snapshot loads."""
     for intent in rows(db, "SELECT * FROM live_audience WHERE space=? AND state='dialing' AND updated<=?",
                        space, now() - dial_timeout()):
-        mark_unreached(db, space, intent, "timeout")
+        # Stamp the moment it timed out, not when the app noticed, so the hold limit counts from the timeout.
+        mark_unreached(db, space, intent, "timeout", at=intent["updated"] + dial_timeout())
 
 
 def close(db, space, campaign):
