@@ -14,12 +14,14 @@ import billing
 import business
 import automation
 import connectors
+import drafter  # W2
 import inbox
 import limits
 import live
 import reports
 import security
 import solutions
+import sources  # W2
 import whatsapp
 
 
@@ -92,5 +94,7 @@ app.include_router(reports.router)
 app.include_router(automation.router)
 app.include_router(live.router)
 app.include_router(whatsapp.router)
+app.include_router(sources.router)  # W2
+app.include_router(drafter.router)  # W2
 app.mount("/", StaticFiles(directory=core.ROOT / "static", html=True), name="web")
 
