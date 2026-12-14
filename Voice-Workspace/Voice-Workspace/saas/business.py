@@ -10,6 +10,7 @@ import billing
 import connectors
 import knowledge
 import live
+import profiles
 import reports
 import solutions
 from core import (PREFIX, Input, Label, Language, Note, Text, audit, do_not_contact, masked, member, now, once,
@@ -183,6 +184,7 @@ def agent(request: Request, space: str, data: Agent, ident: str = ""):
             db.execute("INSERT INTO agents VALUES(?,?,1,?)", (space, ident, config))
         if "transfer" in data.model_fields_set:
             save_transfer(db, space, user["id"], ident, data.transfer)
+        profiles.seed(db, space, ident, user["id"])  # W1: a new agent starts with a draft profile; no-op once made
         audit(db, space, user["id"], "agent.saved", ident)
         return {"id": ident}
 

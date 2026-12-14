@@ -91,6 +91,54 @@ try {
     assert(el('box').innerHTML.includes('placeholder="+91••••••0777"') && el('box').innerHTML.includes('name="notransfer"') && el('box').innerHTML.includes('value="18"'));
     await send({...edited,transfer:'',tstart:'',tend:''});  // a blank number keeps the saved one
     assert.deepEqual(app.state().agents[0].transfer,{number:'+91••••••0777',announce:true,hours:null});
+    // Live agent profile (W1): edit the draft, preview, publish, roll back; staff read only.
+    const agentId=app.state().agents[0].id, box=()=>el('box').innerHTML;
+    await click('profile:'+agentId);
+    assert(box().includes('Live agent profile') && box().includes('Not live yet. Draft revision 1.') && box().includes('data-action="profileslot:lead_name"'));
+    assert(box().includes('role="switch"') && /name="tool:end_call" type="checkbox" role="switch" checked\s+disabled/.test(box()) && box().includes('never sent with the profile'));
+    assert(!box().includes('0000000777') && box().includes('Nothing published yet.'));
+    await click('profileslot:programme');
+    const profileForm={static:'You are the assistant for Pilot.',dynamic:'Caller {{lead_name}} asked about {{programme}}.',
+        'lang:0':'on','greet:0':'Hello from Pilot','voice:0':'sarvam:bulbul-v2:anushka','lang:2':'on','greet:2':'नमस्ते','voice:2':'sarvam:bulbul-v2:anushka',
+        stt:'sarvam:saarika-v2',tts:'sarvam',llm:'gemini:flash-lite, openai:gpt-mini',cache:'on','tool:next_batches':'on','tool:end_call':'',
+        'tool:reserve_seat':'on',handoff:'on',hstart:'10',hend:'19',announce:'on',max_seconds:'480',wrap_up_seconds:'40',silence_seconds:'7',
+        no_voice_seconds:'12',reply_tokens:'160',facts:'Next batch starts 5 January.\n\nFee ₹40,000.','out:0':'on','out:3':'on'};
+    await send({...profileForm,dynamic:'Hi {{phone}}'});
+    assert(el('toast').textContent.startsWith('Unknown slot {{phone}}'));
+    await send({...profileForm,'lang:0':'','lang:2':''});
+    assert.equal(el('toast').textContent,'Choose at least one language');
+    await send(profileForm);
+    assert.equal(el('toast').textContent,'Draft saved');
+    assert(box().includes('Draft revision 2.') && box().includes('Caller {{lead_name}} asked about {{programme}}.') && box().includes('value="10"'));
+    await click('profilepreview:'+agentId);
+    await send({business:'Pilot',lead_name:'<Asha>',programme:'Data analytics',language:''});
+    assert(el('profileout').innerHTML.includes('Caller &lt;Asha&gt; asked about Data analytics.'));
+    await click('profile:'+agentId);
+    await click('profilepublish:'+agentId);
+    assert(box().includes('Draft revision 2 goes live as revision 1'));
+    await send();
+    assert.equal(el('toast').textContent,'Revision 1 is live');
+    assert(box().includes('Live revision 1') && box().includes('Revision 1') && box().includes('<span class="pill green">Live</span>'));
+    await send({...profileForm,facts:'Next batch starts 12 January.'});
+    await click('profilepublish:'+agentId);
+    await send();
+    assert.equal(el('toast').textContent,'Revision 2 is live');
+    await click('profileback:'+agentId+':1');
+    assert(box().includes('published as revision 3'));
+    await send();
+    assert.equal(el('toast').textContent,'Revision 3 is live');
+    assert(box().includes('copy of revision 1') && box().includes('Draft revision 3.'));
+    const exported=await (await fetch('/api/spaces/'+app.state().workspace.id+'/agents/'+agentId+'/profile',{headers:{}})).json();
+    assert.deepEqual([exported.live.revision,exported.live.profile.facts,exported.live.profile.tools.reserve_seat,exported.live.profile.tools.end_call,exported.live.profile.languages],
+        [3,['Next batch starts 5 January.','Fee ₹40,000.'],false,true,['English','Hindi']]);
+    await click('close');
+    app.state().role='staff';  // the same page as staff sees it: read only
+    await click('go:1');
+    await click('profile:'+agentId);
+    assert(box().includes('Only an owner can change or publish the profile.') && box().includes('<fieldset disabled>') && !box().includes('Save draft') && !box().includes('profilepublish') && !box().includes('Roll back'));
+    await click('close');
+    app.state().role='owner';
+    await click('go:1');
     await click('go:3');
     await click('lead');
     await send({name:'<Sample>',reference:'sample',voice:'on',whatsapp:'on',evidence:'Test form',note:''});

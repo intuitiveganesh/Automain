@@ -159,6 +159,17 @@ CREATE TABLE IF NOT EXISTS lead_links(
  space TEXT, lead TEXT, link TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(space,lead),
  FOREIGN KEY(space,lead) REFERENCES leads(space,id));
 -- End checkout links.
+-- W1 agent profiles: the profile the Control Plane fetches per call (ARCHITECTURE-R4.md). One draft and one live row
+-- per agent; revision is the draft's edit counter, or the live row's publish number in profile_revisions.
+-- source is the revision a rollback copied. Never holds the staff number.
+CREATE TABLE IF NOT EXISTS agent_profiles(
+ space TEXT, agent TEXT, stage TEXT CHECK(stage IN ('draft','live')), revision INTEGER NOT NULL, profile TEXT NOT NULL,
+ actor TEXT REFERENCES users, updated INTEGER NOT NULL, PRIMARY KEY(space,agent,stage),
+ FOREIGN KEY(space,agent) REFERENCES agents(space,id));
+CREATE TABLE IF NOT EXISTS profile_revisions(
+ space TEXT, agent TEXT, revision INTEGER, profile TEXT NOT NULL, actor TEXT REFERENCES users, source INTEGER,
+ published INTEGER NOT NULL, PRIMARY KEY(space,agent,revision), FOREIGN KEY(space,agent) REFERENCES agents(space,id));
+-- End W1.
 CREATE INDEX IF NOT EXISTS history ON calls(space,created DESC);
 CREATE INDEX IF NOT EXISTS due_jobs ON jobs(status,due);
 CREATE INDEX IF NOT EXISTS pending ON tasks(space,closed,due);
