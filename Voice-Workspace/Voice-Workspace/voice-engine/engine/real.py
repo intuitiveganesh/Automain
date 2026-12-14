@@ -73,13 +73,63 @@ class Plivo:
         return plivo_valid(url, headers, params, self.token)
 
 
-def livekit_token(key, secret, identity, grants, ttl=3600):
-    """A LiveKit access token: an HS256 JWT with the API key as issuer and the video grants (unverified)."""
+class PlivoLiveKit(Plivo):
+    """Plivo for the caller leg, and the staff leg of a warm transfer through LiveKit SIP: an outbound SIP trunk
+    (LIVEKIT_SIP_TRUNK_ID, for example over Plivo Zentrunk) rings the staff number into a briefing room, and
+    MoveParticipant bridges the answered leg into the caller's room. UNVERIFIED: the Twirp methods
+    CreateSIPParticipant (sip_trunk_id, sip_call_to, room_name, participant_identity, ringing_timeout,
+    wait_until_answered), MoveParticipant and RemoveParticipant, the sip.call and roomAdmin grants, and where a
+    failed call's SIP status code appears in the error (read here from meta.sip_status_code)."""
+    # SIP status codes for a call that was not answered: busy, declined, or no answer.
+    SIP = {"486": "busy", "600": "busy", "603": "declined", "408": "no-answer", "480": "no-answer", "487": "no-answer"}
+
+    def __init__(self, auth_id, auth_token, caller_id, url, key, secret, trunk):
+        super().__init__(auth_id, auth_token, caller_id)
+        self.lk, self.key, self.secret, self.trunk = url.replace("wss://", "https://", 1), key, secret, trunk
+
+    def twirp(self, method, body, token, timeout=15):
+        return self.http.post(f"{self.lk}/twirp/livekit.{method}", json=body, timeout=timeout,
+                              headers={"Authorization": "Bearer " + token})
+
+    def admin(self, room):
+        return livekit_token(self.key, self.secret, "voice-engine", {"roomAdmin": True, "room": room})
+
+    def dial_staff(self, call_id, to, room, ring_timeout):
+        token = livekit_token(self.key, self.secret, "voice-engine", {"roomAdmin": True, "room": room},
+                              sip={"call": True})
+        res = self.twirp("SIP/CreateSIPParticipant", {
+            "sip_trunk_id": self.trunk, "sip_call_to": to, "room_name": room, "participant_identity": "staff-" + call_id,
+            "ringing_timeout": f"{ring_timeout}s", "wait_until_answered": True}, token, timeout=ring_timeout + 15)
+        if res.is_success:
+            return "answered"
+        try:
+            code = str(res.json().get("meta", {}).get("sip_status_code", ""))
+        except ValueError:
+            code = ""
+        return self.SIP.get(code, "failed")
+
+    def transfer(self, call_id, room, to_room):
+        self.twirp("RoomService/MoveParticipant", {"room": room, "identity": "staff-" + call_id,
+                                                   "destination_room": to_room}, self.admin(room)).raise_for_status()
+
+    def drop_staff(self, call_id, room):
+        for where in (room, call_id):  # the briefing room, or the caller's room after a bridge
+            res = self.twirp("RoomService/RemoveParticipant", {"room": where, "identity": "staff-" + call_id},
+                             self.admin(where))
+            if res.status_code != 404:  # not there
+                res.raise_for_status()
+
+
+def livekit_token(key, secret, identity, grants, ttl=3600, sip=None):
+    """A LiveKit access token: an HS256 JWT with the API key as issuer, the video grants and, for SIP calls, the
+    sip grants (unverified)."""
     def part(data):
         return base64.urlsafe_b64encode(json.dumps(data, separators=(",", ":")).encode()).rstrip(b"=")
     stamp = int(time.time())
-    head = part({"alg": "HS256", "typ": "JWT"}) + b"." + part(
-        {"iss": key, "sub": identity, "nbf": stamp, "exp": stamp + ttl, "video": grants})
+    claims = {"iss": key, "sub": identity, "nbf": stamp, "exp": stamp + ttl, "video": grants}
+    if sip:
+        claims["sip"] = sip
+    head = part({"alg": "HS256", "typ": "JWT"}) + b"." + part(claims)
     mac = hmac.new(secret.encode(), head, hashlib.sha256).digest()
     return (head + b"." + base64.urlsafe_b64encode(mac).rstrip(b"=")).decode()
 
@@ -273,7 +323,8 @@ def build(env):
         brains["Gemini"] = Gemini(env["GEMINI_API_KEY"], env.get("GEMINI_MODEL") or "gemini-2.5-flash")
     if env.get("OPENAI_API_KEY"):
         brains["OpenAI"] = OpenAI(env["OPENAI_API_KEY"], env.get("OPENAI_MODEL") or "gpt-4o-mini")
-    return (Plivo(env["PLIVO_AUTH_ID"], env["PLIVO_AUTH_TOKEN"], env["PLIVO_FROM_NUMBER"]),
+    return (PlivoLiveKit(env["PLIVO_AUTH_ID"], env["PLIVO_AUTH_TOKEN"], env["PLIVO_FROM_NUMBER"], env["LIVEKIT_URL"],
+                         env["LIVEKIT_API_KEY"], env["LIVEKIT_API_SECRET"], env.get("LIVEKIT_SIP_TRUNK_ID", "")),
             LiveKit(env["LIVEKIT_URL"], env["LIVEKIT_API_KEY"], env["LIVEKIT_API_SECRET"], env["LIVEKIT_SIP_HOST"]),
             Sarvam(env["SARVAM_API_KEY"], env.get("SARVAM_STT_MODEL") or "saarika:v2.5",
                    env.get("SARVAM_TTS_MODEL") or "bulbul:v2", env.get("SARVAM_SPEAKER") or "anushka"),

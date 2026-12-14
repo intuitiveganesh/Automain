@@ -5,11 +5,12 @@ import hashlib
 import hmac
 import json
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
 
-from engine import agent, config, real
+from engine import agent, config, real, service
 from engine.service import fit
 from tests.helpers import BUSY, NUMBER, SILENT, Base, intent, valid
 
@@ -519,3 +520,174 @@ class FakeLine:
 
     def close(self):
         pass
+
+
+STAFF = "+910000000777"
+TRANSFER = {"number": STAFF, "hours": {"start": 0, "end": 24}, "announce": True,
+            "caller": {"name": "Sample Lead", "reference": "l-1"}}
+REFUND = ["What are the fees?", "I want a refund"]  # "refund" is an escalation keyword in the example profile
+
+
+class Transfers(Base):
+    def escalated(self, transfer=TRANSFER, **changes):
+        """An outbound call that escalates on its second turn. Returns (event data, call id)."""
+        self.call(script=REFUND, transfer=transfer, **changes)
+        event = self.events()[-1]
+        return event["data"], event["data"]["call_id"]
+
+    def test_connected_transfer_briefs_staff_bridges_and_reports_the_staff_leg(self):
+        bridge = self.telephony.transfer
+
+        def talk(call_id, room, to_room):  # caller and staff talk for 64.2 s after the bridge, then hang up
+            self.clock.now += 64.2
+            bridge(call_id, room, to_room)
+        self.telephony.transfer = talk
+        data, ident = self.escalated()
+        self.assertEqual(data["transfer"], {"attempted": True, "connected": True, "seconds": 65})
+        self.assertEqual(data["outcome"], "Escalated")
+        self.assertEqual(data["seconds"], 65)  # the caller leg, still the billed time
+        self.assertEqual(self.said({"data": data})[-1], agent.CONNECTING["English"])
+        self.assertNotIn(agent.HANDOFF["English"], self.said({"data": data}))
+        self.assertEqual(self.telephony.staff, [(ident, STAFF, ident + "-staff", 25)])
+        self.assertEqual(self.telephony.bridged, [(ident, ident + "-staff", ident)])
+        self.assertIn(service.HOLD, self.media.played[ident])
+        summary = ("Call transfer from the AI assistant. Caller: Sample Lead. Reference: l-1. Language: English. "
+                   "Reason: Caller said “refund”. Last question: I want a refund")
+        self.assertEqual(self.media.played[ident + "-staff"], [summary.encode()])
+        self.assertEqual(self.telephony.hung, [])  # the caller hung up; the engine did not
+        self.assertEqual(self.telephony.dropped, [ident])
+
+    def test_unanswered_busy_declined_or_failed_promises_a_call_back(self):
+        dial = self.telephony.dial_staff
+
+        def broken(*args):
+            raise httpx.ConnectError("down")
+        for n, status in enumerate(("no-answer", "busy", "declined", "failed", "error")):
+            with self.subTest(status=status):
+                self.telephony.results[STAFF] = status
+                self.telephony.dial_staff = broken if status == "error" else dial
+                with self.assertLogs("voice-engine", "INFO") as logs:
+                    data, ident = self.escalated(idempotency_key="k%d" % n)
+                self.assertNotIn(STAFF[3:], "\n".join(logs.output))  # never a number in the logs
+                self.assertEqual(data["transfer"], {"attempted": True, "connected": False, "seconds": 0})
+                self.assertEqual(self.said({"data": data})[-2:], [agent.CONNECTING["English"], agent.HANDOFF["English"]])
+                self.assertEqual((data["outcome"], self.engine.store.call(ident)["reason"]), ("Escalated", "Caller said “refund”"))
+                self.assertNotIn(ident + "-staff", self.media.played)  # nobody was briefed
+                self.assertIn(ident, self.telephony.dropped)
+        self.assertEqual(self.telephony.bridged, [])
+
+    def test_a_failed_bridge_also_promises_a_call_back(self):
+        def refuse(*args):
+            raise httpx.ReadTimeout("slow")
+        self.telephony.transfer = refuse
+        data, ident = self.escalated()
+        self.assertEqual((data["transfer"]["connected"], self.said({"data": data})[-1]), (False, agent.HANDOFF["English"]))
+        self.assertEqual(self.telephony.dropped, [ident])
+
+    def test_caller_who_hangs_up_while_staff_rings_is_not_bridged(self):
+        def dial(call_id, to, room, ring_timeout):
+            self.engine.hung_up(call_id, "completed")
+            return "answered"
+        self.telephony.dial_staff = dial
+        data, ident = self.escalated()
+        self.assertEqual(data["transfer"], {"attempted": True, "connected": False, "seconds": 0})
+        self.assertEqual(self.said({"data": data})[-1], agent.CONNECTING["English"])  # no promise to someone gone
+        self.assertEqual((self.telephony.bridged, self.telephony.dropped), ([], [ident]))
+        self.assertNotIn(ident + "-staff", self.media.played)
+
+    def test_without_announce_the_staff_member_hears_no_summary(self):
+        data, ident = self.escalated(transfer=TRANSFER | {"announce": False})
+        self.assertTrue(data["transfer"]["connected"])
+        self.assertNotIn(ident + "-staff", self.media.played)
+
+    def test_outside_its_hours_no_number_or_a_disallowed_prefix_is_the_old_call_back(self):
+        hour = int(self.clock.now + service.IST) // 3600 % 24
+        closed = {"start": 0, "end": hour} if hour else {"start": 1, "end": 24}
+        cases = {"outside hours": TRANSFER | {"hours": closed}, "no number": None,
+                 "disallowed prefix": TRANSFER | {"number": "+440000000777"}}
+        for n, (case, transfer) in enumerate(cases.items()):
+            with self.subTest(case):
+                data, ident = self.escalated(transfer=transfer, idempotency_key="k%d" % n)
+                self.assertNotIn("transfer", data)
+                self.assertEqual(self.said({"data": data})[-1], agent.HANDOFF["English"])
+                self.assertNotIn(agent.CONNECTING["English"], self.said({"data": data}))
+        self.assertEqual((self.telephony.staff, self.telephony.dropped), ([], []))
+
+    def test_transfers_off_in_live_mode_without_a_trunk(self):
+        self.engine.settings = replace(self.engine.settings, transfers=False)
+        data, _ = self.escalated()
+        self.assertNotIn("transfer", data)
+        self.assertEqual(self.telephony.staff, [])
+
+    def test_sim_and_test_intents_never_transfer_or_keep_the_staff_number(self):
+        sim = intent(channel="sim", to="", test=True, owner_approved=False, transfer=TRANSFER, idempotency_key="s1")
+        self.assertEqual(self.client.post("/v1/calls", json=sim).json()["state"], "simulated")
+        self.call(script=REFUND, test=True, transfer=TRANSFER, idempotency_key="s2")
+        with self.engine.store.tx() as db:
+            self.assertEqual(db.execute("SELECT count(*) n FROM transfers").fetchone()["n"], 0)
+        self.assertEqual((self.telephony.staff, self.sent), ([], []))
+
+    def test_transfer_fields_are_validated(self):
+        for bad in (TRANSFER | {"number": "9876543210"}, TRANSFER | {"hours": {"start": 9, "end": 9}},
+                    TRANSFER | {"extra": 1}, TRANSFER | {"announce": "yes"}, TRANSFER | {"caller": {"phone": STAFF}}):
+            self.assertEqual(self.client.post("/v1/calls", json=intent(transfer=bad)).status_code, 422, bad)
+        # A staff number outside the allowed prefixes is accepted but never dialled (tested above).
+        self.assertEqual(self.client.post("/v1/calls", json=intent(transfer=TRANSFER | {"number": "+440000000777"})).status_code, 201)
+
+    def test_inbound_calls_use_the_profiles_transfer(self):
+        profiles = {"assistant@draft": PROFILE_BASE | {"transfer": {k: TRANSFER[k] for k in ("number", "hours")}}}
+        (self.dir / "transfer.json").write_text(json.dumps(profiles))
+        self.engine = self.build(VOICE_ENGINE_PROFILES=str(self.dir / "transfer.json"),
+                                 VOICE_ENGINE_INBOUND_PROFILE="assistant@draft", VOICE_ENGINE_TRANSFER_RING_SECONDS="40")
+        self.media.script = ["I want a refund"]
+        ident = self.engine.inbound("u-t1", NUMBER)
+        self.run_jobs()
+        self.assertTrue(self.events()[0]["data"]["transfer"]["connected"])
+        self.assertEqual(self.telephony.staff, [(ident, STAFF, ident + "-staff", 40)])
+        self.assertEqual(self.media.played[ident + "-staff"], [b"Call transfer from the AI assistant. Caller name not known. "
+                                                               b"Language: English. Reason: Caller said \xe2\x80\x9crefund\xe2\x80\x9d. "
+                                                               b"Last question: I want a refund"])
+
+    def test_summary_is_deterministic_and_has_nothing_the_call_did_not_produce(self):
+        transcript = [{"speaker": "agent", "text": "Hello, I am the AI assistant at Sample Academy."},
+                      {"speaker": "caller", "text": "My number is +910000012345, what are the fees?"},
+                      {"speaker": "agent", "text": "The course fee is 45000 rupees for the year."},
+                      {"speaker": "caller", "text": "मला प्रतिनिधीशी बोलायचे आहे"}]
+        first = agent.summary("Marathi", "Caller said “प्रतिनिधी”", transcript, {"name": "Sample", "reference": ""})
+        self.assertEqual(first, agent.summary("Marathi", "Caller said “प्रतिनिधी”", list(transcript),
+                                              {"name": "Sample", "reference": ""}))
+        self.assertEqual(first, "Call transfer from the AI assistant. Caller: Sample. Language: Marathi. "
+                                "Reason: Caller said “प्रतिनिधी”. Last question: मला प्रतिनिधीशी बोलायचे आहे")
+        for absent in ("45000", "+91", "Sample Academy", "Reference"):  # agent lines, earlier turns, empty fields
+            self.assertNotIn(absent, first)
+        self.assertEqual(agent.summary("English", "No approved answer matched", []),
+                         "Call transfer from the AI assistant. Caller name not known. Language: English. "
+                         "Reason: No approved answer matched.")
+
+    def test_ring_timeout_setting(self):
+        self.assertEqual(config.load(self.env).ring_seconds, 25)
+        for bad in ("2", "61", "x"):
+            with self.assertRaises(ValueError):
+                config.load(self.env | {"VOICE_ENGINE_TRANSFER_RING_SECONDS": bad})
+
+
+class LiveKitSip(Base):
+    """The unverified real staff-leg adapter, against a mock transport (no network)."""
+    def adapter(self, handle):
+        sip = real.PlivoLiveKit("id", "token", "+910000000001", "wss://lk.test", "APIkey", "s" * 32, "ST_trunk")
+        sip.http = httpx.Client(transport=httpx.MockTransport(handle))
+        return sip
+
+    def test_sip_status_codes_become_dial_results(self):
+        seen = []
+
+        def handle(request):
+            seen.append(json.loads(request.read()))
+            code = seen[-1]["sip_call_to"][-3:]
+            return httpx.Response(200, json={}) if code == "200" else httpx.Response(
+                400, json={"code": "unavailable", "meta": {"sip_status_code": code}})
+        sip = self.adapter(handle)
+        results = [sip.dial_staff("c_1", "+910000000" + code, "c_1-staff", 25) for code in ("200", "486", "603", "480", "500")]
+        self.assertEqual(results, ["answered", "busy", "declined", "no-answer", "failed"])
+        self.assertEqual((seen[0]["participant_identity"], seen[0]["ringing_timeout"], seen[0]["wait_until_answered"]),
+                         ("staff-c_1", "25s", True))

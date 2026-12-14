@@ -13,10 +13,15 @@ from dataclasses import dataclass, field
 
 from . import knowledge
 
-# What the agent says when it hands the caller to a person: identical to the app's business.HANDOFF.
+# What the agent says when it hands the caller to a person and no transfer connects: identical to the app's
+# business.HANDOFF.
 HANDOFF = {"English": "A member of our team will call you back soon.",
            "Hindi": "हमारी टीम का एक सदस्य जल्द ही आपको वापस कॉल करेगा।",
            "Marathi": "आमच्या टीममधील एक सदस्य लवकरच तुम्हाला परत कॉल करेल."}
+# Said only when a warm transfer is about to be tried. Hindi and Marathi to confirm with the owner.
+CONNECTING = {"English": "Connecting you to a member of our team. Please stay on the line.",
+              "Hindi": "आपको हमारी टीम के एक सदस्य से जोड़ रहे हैं। कृपया लाइन पर बने रहें।",
+              "Marathi": "तुम्हाला आमच्या टीममधील एका सदस्याशी जोडत आहोत. कृपया लाइनवर रहा."}
 FAREWELL = {"English": "Thank you for calling. Goodbye.",
             "Hindi": "कॉल करने के लिए धन्यवाद। नमस्ते।",
             "Marathi": "फोन केल्याबद्दल धन्यवाद. नमस्कार."}
@@ -44,7 +49,22 @@ class Result:
     transcript: list = field(default_factory=list)
     outcome: str = "Escalated"
     reason: str | None = None  # why it was escalated; engine-side only, never caller words
-    ended: str = ""  # goodbye, escalated, silence, max_duration, hangup or error
+    ended: str = ""  # goodbye, escalated, transferred, silence, max_duration, hangup or error
+    transfer: dict | None = None  # a warm transfer that was tried: attempted, connected, since (staff answer time)
+
+
+def summary(language, reason, transcript, caller=None):
+    """What the staff member hears before the bridge. Deterministic, no AI: only what the app sent (the caller's
+    name and reference) and what this call produced (its language, the escalation rule that fired, the caller's
+    last words). Nothing from the agent's answers, the number or earlier turns."""
+    caller = caller or {}
+    last = next((line["text"] for line in reversed(transcript) if line["speaker"] == "caller"), "")
+    return " ".join(part for part in (
+        "Call transfer from the AI assistant.",
+        f"Caller: {caller['name']}." if caller.get("name") else "Caller name not known.",
+        f"Reference: {caller['reference']}." if caller.get("reference") else "",
+        f"Language: {language}.", f"Reason: {reason}.",
+        f"Last question: {last[:300]}" if last else "") if part)
 
 
 def system_prompt(profile, language):
@@ -92,10 +112,11 @@ def said(text, phrases):
 
 
 def converse(profile, language, channel, speech, brain, ended, clock=time.monotonic, max_seconds=600, silence=10,
-             brain_answers=False):
+             brain_answers=False, transfer=None):
     """Run the call until goodbye, escalation, silence, hang-up or max duration. Never raises: a failure ends the
     call as Escalated and keeps the transcript so far. Without `brain_answers` an unmatched question gets the
-    fallback answer and the Brain only suggests the outcome."""
+    fallback answer and the Brain only suggests the outcome. On escalation, `transfer(reason, transcript, say)`
+    may try a warm transfer: it returns None when there is none to try, else what happened."""
     result, turns, start = Result(), [], clock()
 
     def say(text):
@@ -103,8 +124,13 @@ def converse(profile, language, channel, speech, brain, ended, clock=time.monoto
         channel.play(speech.speak(text, language))
 
     def escalate(reason):
-        say(HANDOFF.get(language, HANDOFF["English"]))
         result.outcome, result.reason, result.ended = "Escalated", reason, "escalated"
+        if transfer and (tried := transfer(reason, result.transcript, say)):
+            result.transfer = tried
+            if tried["connected"] or ended():  # bridged, or nobody is left to promise a call back to
+                result.ended = "transferred" if tried["connected"] else "hangup"
+                return result
+        say(HANDOFF.get(language, HANDOFF["English"]))
         return result
 
     try:
