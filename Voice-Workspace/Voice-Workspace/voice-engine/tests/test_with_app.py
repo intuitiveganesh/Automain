@@ -171,3 +171,28 @@ class WithApp(EngineBase):
         self.run_jobs()
         self.assertEqual([r.status_code for r in self.replies], [401])
         self.assertEqual(self.query("SELECT * FROM calls"), [])
+
+    def test_escalated_campaign_call_is_transferred_and_recorded_with_the_lighter_task(self):
+        saved = self.app.get(self.url).json()["agents"][0]
+        body = {k: saved[k] for k in ("name", "provider", "model", "active", "greeting", "answer", "knowledge",
+                                      "escalation", "version")}
+        res = self.app.put(self.url + "/agents/" + self.agent, json=body | {"transfer": {"number": "+910000000777"}})
+        self.assertEqual(res.status_code, 200, res.text)
+        lead = self.lead("l-6", NUMBER)
+        self.media.script = ["I want a refund"]
+        self.campaign("English", [lead], "c6")
+        self.run_jobs()
+        self.assertEqual([r.status_code for r in self.replies], [200])
+        ident = json.loads(self.sent[0][1])["data"]["call_id"]
+        self.assertEqual(self.telephony.staff, [(ident, "+910000000777", ident + "-staff", 25)])
+        self.assertIn(b"Caller: Sample l-6. Reference: l-6. Language: English.", self.media.played[ident + "-staff"][0])
+        call, = self.query("SELECT * FROM calls")
+        self.assertEqual(call["outcome"], "Escalated")
+        self.assertEqual(json.loads(call["transcript"])[-1]["text"], agent.CONNECTING["English"])
+        self.assertEqual(self.query("SELECT attempted,connected FROM live_transfers WHERE call_id=?", call["id"]),
+                         [{"attempted": 1, "connected": 1}])
+        task, = self.query("SELECT * FROM tasks WHERE call=?", call["id"])
+        self.assertEqual(task["note"], "Note the outcome of the transferred call")
+        detail = self.app.get(self.url + "/calls/" + call["id"])
+        self.assertEqual(detail.json()["transfer"]["connected"], 1)
+        self.assertNotIn("+910000000777", detail.text + self.app.get(self.url).text)

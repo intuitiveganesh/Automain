@@ -11,7 +11,7 @@ Python 3.12, from this folder:
 ```bash
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
-.venv/bin/python -m unittest            # 46 tests (42 engine + 4 with the app in-process), no network
+.venv/bin/python -m unittest            # 60 tests (55 engine + 5 with the app in-process), no network
 VOICE_ENGINE_APP_SOURCE=<path to an app saas/ folder> .venv/bin/python -m unittest tests.test_with_app  # another app copy
 VOICE_ENGINE_MODE=fake VOICE_ENGINE_TENANT=sandbox VOICE_ENGINE_SECRET=<same as the app's VOICE_CP_SECRET> \
 VOICE_ENGINE_APP_URL=http://127.0.0.1:8133 VOICE_ENGINE_PROFILES=profiles.example.json \

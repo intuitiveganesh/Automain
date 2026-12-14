@@ -142,6 +142,15 @@ CREATE TABLE IF NOT EXISTS task_resolutions(
  space TEXT, task TEXT, at INTEGER NOT NULL, PRIMARY KEY(space,task),
  FOREIGN KEY(space,task) REFERENCES tasks(space,id));
 -- End reports.
+-- Warm transfer: an agent's staff number for live calls (E.164, shown masked; hours IST, NULL = the workspace's
+-- calling hours) and what a live call's transfer did (staff leg seconds; the caller leg stays the billed time).
+CREATE TABLE IF NOT EXISTS agent_transfers(
+ space TEXT, agent TEXT, number TEXT NOT NULL, hours_start INTEGER, hours_end INTEGER, announce INTEGER NOT NULL,
+ updated INTEGER NOT NULL, PRIMARY KEY(space,agent), FOREIGN KEY(space,agent) REFERENCES agents(space,id));
+CREATE TABLE IF NOT EXISTS live_transfers(
+ space TEXT, call_id TEXT, attempted INTEGER NOT NULL, connected INTEGER NOT NULL, seconds INTEGER NOT NULL,
+ PRIMARY KEY(space,call_id), FOREIGN KEY(space,call_id) REFERENCES calls(space,id));
+-- End warm transfer.
 CREATE INDEX IF NOT EXISTS history ON calls(space,created DESC);
 CREATE INDEX IF NOT EXISTS due_jobs ON jobs(status,due);
 CREATE INDEX IF NOT EXISTS pending ON tasks(space,closed,due);

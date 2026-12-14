@@ -251,7 +251,7 @@ async function editTask(id){
 function agents(){
     return head('AI agents','Customise the practice transcript and routing preferences.',owner()?btn('New agent','templates','primary',11):'')+
         `<div class="three">${t.agents.map(a=>card(`<div class="row">${tile(1,'violet lg')}${badge(a.active?'active':'paused')}</div>
-        <h2 class="sp">${esc(a.name)}</h2><p class="sub">Revision ${a.version} · ${esc(a.provider)}</p>
+        <h2 class="sp">${esc(a.name)}</h2><p class="sub">Revision ${a.version} · ${esc(a.provider)}${a.transfer?' · Live transfer to '+esc(a.transfer.number):''}</p>
         <div class="feature sp">${esc(a.greeting)}</div>
         <div class="actions sp">${owner()?btn('Configure','agent:'+a.id):''}${btn('Test call','test:'+a.id,'link',2)}</div>`)).join('')}</div>
         <div class="sp">${info('All calls are scripted practice. Provider choices are saved as preferences. The sandbox bridge uses the draft profile configured on the server.','blue')}</div>`;
@@ -260,7 +260,7 @@ function editAgent(id,template=0){
     const tpl=t.solution.templates[template]||t.solution.templates[0];
     const a=by(t.agents,id)||{name:tpl.name,greeting:tpl.greeting.replaceAll('{business}',t.workspace.name),
         answer:tpl.answer,provider:'LiveKit',model:'Gemini',active:true,version:0};
-    const kb=a.knowledge||[], rules=a.escalation||{keywords:[],on_unanswered:false}, rowsFor=[...kb,{},{}];
+    const kb=a.knowledge||[], rules=a.escalation||{keywords:[],on_unanswered:false}, rowsFor=[...kb,{},{}], tr=a.transfer;
     panel('Agent settings',field('Agent name','name',a.name)+area('Opening line','greeting',a.greeting)+area('Fallback answer · used when no approved answer matches','answer',a.answer)+
         sel('Provider preference','provider',providers,providers.indexOf(a.provider))+sel('LiveKit model','model',models,models.indexOf(a.model))+
         check('Active for campaigns','active',a.active)+
@@ -272,7 +272,13 @@ function editAgent(id,template=0){
             ${e.question?check('Remove this answer','rm:'+i,false):''}</fieldset>`).join('')+
         '<h3>Hand over to a person</h3>'+
         `<label>Escalation keywords · comma separated<input name="escalate" maxlength="860" value="${esc(rules.keywords.join(', '))}"></label>`+
-        check('Escalate when no approved answer matches','unanswered',rules.on_unanswered),'Save agent',async x=>{
+        check('Escalate when no approved answer matches','unanswered',rules.on_unanswered)+
+        '<h3>Live transfer to staff</h3><p class="sub">Live calls only. When a call is handed to a person inside these hours, the assistant says it is connecting the caller and rings this number; if nobody answers, it promises a call back. Practice calls never transfer.</p>'+
+        `<label>Staff number · international format, e.g. +91 98765 43210<input name="transfer" type="tel" maxlength="20" autocomplete="off" placeholder="${esc(tr?.number||'No number saved')}"></label>`+
+        (tr?check('Remove the transfer number','notransfer',false):'')+
+        `<div class="two"><label>From hour · IST, blank for calling hours<input name="tstart" type="number" min="0" max="23" value="${esc(tr?.hours?.start)}"></label>
+        <label>Until hour · IST<input name="tend" type="number" min="1" max="24" value="${esc(tr?.hours?.end)}"></label></div>`+
+        check('Brief the staff member with a short summary before connecting','announce',tr?tr.announce:true),'Save agent',async x=>{
             const list=s=>(s||'').split(',').map(v=>v.trim()).filter(Boolean);
             const knowledge=rowsFor.flatMap((e,i)=>{
                 const question=(x['q:'+i]||'').trim(), answer=(x['a:'+i]||'').trim();
@@ -280,9 +286,14 @@ function editAgent(id,template=0){
                 if(!answer)throw Error('Add an answer for “'+question+'”');
                 return [{id:e.id||'',question,answer,keywords:list(x['k:'+i])}];
             });
+            const staff=(x.transfer||'').replace(/[\s-]/g,''), from=x.tstart??'', until=x.tend??'';
+            if((from==='')!==(until===''))throw Error('Give both transfer hours, or leave both blank for calling hours');
+            if(!staff&&!tr&&from!=='')throw Error('Add the staff number, or leave the transfer hours blank');
+            // Omitted keeps the saved transfer, null removes it; a blank number keeps the saved one.
+            const transfer=x.notransfer?null:staff||tr?{...(staff?{number:staff}:{}),hours:from===''?null:{start:+from,end:+until},announce:!!x.announce}:undefined;
             await api(base()+'/agents'+(id?'/'+id:''),id?'PUT':'POST',
                 {name:x.name,greeting:x.greeting,answer:x.answer,version:a.version,active:!!x.active,model:models[x.model],provider:providers[x.provider],
-                 knowledge,escalation:{keywords:list(x.escalate),on_unanswered:!!x.unanswered}});
+                 knowledge,escalation:{keywords:list(x.escalate),on_unanswered:!!x.unanswered},transfer});
             await refresh(1,'Agent saved');
         });
 }
@@ -347,6 +358,7 @@ async function detail(id){
     panel('Call details',`<div class="row"><h2>${nameOf(c.lead)}</h2>${badge(c.outcome)}</div><p class="sub">${stamp(c.created)} · ${esc(c.language)} · ${dur(c.seconds)}</p>
         ${info(`<b>${esc(a.name)} · v${c.revision}</b><br>${c.live?'Live call · '+esc(c.live.direction)+' · Control Plane':'Practice · '+esc(a.provider)+(a.provider==='LiveKit'?' / Sarvam / '+esc(a.model):'')}`,c.live?'green':'')}
         ${c.simulation?info('Control Plane simulator · '+esc(c.simulation.state)+' · '+stamp(c.simulation.checked),'blue'):''}
+        ${c.transfer?.attempted?info(c.transfer.connected?'Transferred to staff ('+dur(c.transfer.seconds)+')':'Transfer not answered',c.transfer.connected?'green':'amber'):''}
         ${c.insight?info(c.insight.reason?'Handed to a person · '+esc(c.insight.reason):c.insight.matched?'Approved answer · '+esc(c.insight.matched):'No approved answer matched · fallback used',c.insight.reason?'amber':'green'):''}
         <h3>${c.live?'Transcript':'Sample transcript'}</h3>${c.transcript.map((v,i)=>{const caller=c.live?v.speaker==='caller':i===1;
             return `<div class="chat ${caller?'':'ai'}"><small>${caller?'Caller':'AI assistant'}</small>${esc(c.live?v.text:v)}</div>`}).join('')}

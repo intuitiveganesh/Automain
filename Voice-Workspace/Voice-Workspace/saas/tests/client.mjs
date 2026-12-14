@@ -77,6 +77,20 @@ try {
         'q:0':'Fees','a:0':'Fees are on the website.','k:0':'fee, फीस',escalate:'complaint',unanswered:'on'});
     assert.deepEqual(app.state().agents[0].knowledge.map(e=>e.keywords),[['fee','फीस']]);
     assert(app.state().agents[0].escalation.on_unanswered);
+    // Live transfer: the staff number is kept in full on the server and only ever shown masked.
+    await click('agent:'+app.state().agents[0].id);
+    assert(el('box').innerHTML.includes('Live transfer to staff') && el('box').innerHTML.includes('placeholder="No number saved"'));
+    const edited={name:'Agent',greeting:'Hello',answer:'Nine to five',provider:'0',model:'0',active:'on',
+        'q:0':'Fees','a:0':'Fees are on the website.','k:0':'fee, फीस',escalate:'complaint',unanswered:'on',transfer:'+91 00000 00777',announce:'on'};
+    await send({...edited,tstart:'9',tend:''});
+    assert.equal(el('toast').textContent,'Give both transfer hours, or leave both blank for calling hours');
+    await send({...edited,tstart:'9',tend:'18'});
+    assert.deepEqual(app.state().agents[0].transfer,{number:'+91••••••0777',announce:true,hours:{start:9,end:18}});
+    assert(el('workspace').innerHTML.includes('Live transfer to +91••••••0777') && !JSON.stringify(app.state()).includes('0000000777'));
+    await click('agent:'+app.state().agents[0].id);
+    assert(el('box').innerHTML.includes('placeholder="+91••••••0777"') && el('box').innerHTML.includes('name="notransfer"') && el('box').innerHTML.includes('value="18"'));
+    await send({...edited,transfer:'',tstart:'',tend:''});  // a blank number keeps the saved one
+    assert.deepEqual(app.state().agents[0].transfer,{number:'+91••••••0777',announce:true,hours:null});
     await click('go:3');
     await click('lead');
     await send({name:'<Sample>',reference:'sample',voice:'on',whatsapp:'on',evidence:'Test form',note:''});
@@ -181,6 +195,18 @@ try {
     assert(el('box').innerHTML.includes('Mark not called') && el('box').innerHTML.includes('voice:'+space+':'+batch.id));
     await click('callresolve:'+batch.id+':'+contact+':not_called');
     assert.deepEqual([by(app.state().campaigns,batch.id).excluded,app.state().live_review.length],[1,0]);
+    // Call detail of a live call that was handed to staff, as the Control Plane event would leave it.
+    const handed=app.state().calls[0].id;
+    await sql("INSERT INTO live_calls VALUES(?,?,'sandbox','c_t1','outbound',strftime('%s'))",space,handed);
+    await sql("INSERT INTO live_transfers VALUES(?,?,1,1,65)",space,handed);
+    await click('go:2');
+    await click('detail:'+handed);
+    assert(el('box').innerHTML.includes('Transferred to staff (1:05)') && el('box').innerHTML.includes('Live call'));
+    await sql("UPDATE live_transfers SET connected=0,seconds=0 WHERE call_id=?",handed);
+    await click('close');
+    await click('detail:'+handed);
+    assert(el('box').innerHTML.includes('Transfer not answered') && !el('box').innerHTML.includes('Transferred to staff'));
+    await click('close');
     // The contact's own STOP reply: shown as such, and an owner clears it only with evidence.
     await sql("INSERT INTO do_not_contact VALUES(?,?,NULL,strftime('%s'))",space,contact);
     await click('go:3');
