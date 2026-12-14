@@ -14,11 +14,11 @@
   ],
   "prompts": {
     "English": {"Rescheduled": "Can I move my appointment to another day?", "Report ready": "Are my test reports ready?",
-                "Urgent symptoms": "I have chest pain and need to speak to the doctor."},
+                "Urgent symptoms": "My fever is not going down and I need to speak to the doctor."},
     "Hindi": {"Rescheduled": "क्या मैं अपना अपॉइंटमेंट किसी और दिन कर सकता हूँ?", "Report ready": "क्या मेरी जाँच की रिपोर्ट तैयार है?",
-              "Urgent symptoms": "मुझे सीने में दर्द है, डॉक्टर से बात करनी है।"},
-    "Marathi": {"Rescheduled": "माझी अपॉइंटमेंट दुसऱ्या दिवशी करता येईल का?", "Report ready": "माझे तपासणी अहवाल तयार आहेत का?",
-                "Urgent symptoms": "माझ्या छातीत दुखत आहे, डॉक्टरांशी बोलायचे आहे."}
+              "Urgent symptoms": "मेरा बुखार कम नहीं हो रहा, डॉक्टर से बात करनी है।"},
+    "Marathi": {"Rescheduled": "माझी अपॉइंटमेंट दुसऱ्या कोणत्या दिवशी हलवता येईल का?", "Report ready": "माझे तपासणी अहवाल तयार आहेत का?",
+                "Urgent symptoms": "माझा ताप कमी होत नाही, डॉक्टरांशी बोलायचे आहे."}
   },
   "sample_leads": [
     {"name": "Anita Demo", "reference": "clinic-sample-1", "note": "Fictional patient. Follow-up visit for a dental check-up."},

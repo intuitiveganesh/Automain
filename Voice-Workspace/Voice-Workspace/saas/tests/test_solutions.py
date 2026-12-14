@@ -193,7 +193,9 @@ class ShippedPacks(Base):
                 for language in base.languages:
                     self.assertTrue(pack.prompts.get(language, {}).get(outcome), (pack.id, outcome, language))
             refs = [lead.reference for lead in pack.sample_leads]
-            self.assertTrue(all(r.startswith(("clinic", "realty", "support", "collect")) for r in refs), refs)
+            prefix = {"clinic": "clinic-sample-", "real-estate": "realty-sample-", "support-desk": "support-sample-",
+                      "collections": "collect-sample-"}[pack.id]
+            self.assertTrue(all(r.startswith(prefix) for r in refs), refs)
 
     def test_each_pack_seeds_a_workspace(self):
         for pack in solutions.catalog()[1].values():

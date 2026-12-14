@@ -3,7 +3,7 @@
   "name": "Payment reminders",
   "description": "Polite payment reminders and promise-to-pay follow-ups. Disputes and hardship go to a person. Keep calls respectful, name the business, and call only between 8 am and 7 pm.",
   "outcomes": {
-    "Promise to pay": {"next": "Check payment on the promised date", "due": 86400, "priority": false},
+    "Promise to pay": {"next": "Check payment after the promised date", "due": 86400, "priority": false},
     "Payment made": {"next": "Confirm the payment was received", "due": 3600, "priority": false},
     "Dispute": {"next": "Human review of the disputed amount", "due": 0, "priority": true},
     "Hardship": {"next": "Accounts team to discuss options", "due": 3600, "priority": true}
