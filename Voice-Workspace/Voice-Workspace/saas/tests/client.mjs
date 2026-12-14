@@ -126,6 +126,19 @@ try {
     await click('task:'+fresh);
     assert(el('box').innerHTML.includes('Follow-up'));
     await click('close');
+    // A follow-up owned by someone who joined after the page loaded keeps its owner in the editor.
+    const space=app.state().workspace.id, json={'Content-Type':'application/json','X-Voice-Client':'web'};
+    const {code}=await (await fetch('/api/spaces/'+space+'/invitations',{method:'POST',headers:json,body:JSON.stringify({email:'late@example.test'})})).json();
+    const joined=await http(origin+'/api/signup',{method:'POST',headers:{...json,origin},
+        body:JSON.stringify({name:'Late Helper',email:'late@example.test',password,code})});
+    const helper=(await joined.json()).id;
+    const row=(await (await fetch('/api/spaces/'+space+'/inbox?state=open',{headers:{}})).json()).rows.find(r=>r.id===fresh);
+    await fetch('/api/spaces/'+space+'/tasks/'+fresh,{method:'PUT',headers:json,
+        body:JSON.stringify({owner:helper,note:row.note,due:row.due,closed:false,version:row.version})});
+    await click('tab:open');
+    await click('task:'+fresh);
+    assert(/selected>Late Helper</.test(el('box').innerHTML));
+    await click('close');
     await click('go:5');
     const job=app.state().jobs[0].id;
     for(const action of ['fail','ok']){await click('job:'+job);await click('deliver:'+job+':'+action)}

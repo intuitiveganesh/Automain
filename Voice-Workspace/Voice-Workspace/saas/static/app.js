@@ -180,9 +180,12 @@ function tasksHTML(list){
         return entry(person(c.lead).name,v.note+' · '+by(t.members,v.owner).name,pill(v.closed?'Done':stamp(v.due),v.closed?'green':'amber'),'task:'+v.id);
     }).join('')||empty('No follow-ups here yet.');
 }
-function editTask(id){
-    const task=(page===8&&by(inboxData.rows,id))||by(t.tasks,id);
-    if(!task)throw Error('This follow-up changed. Refresh and try again.');
+async function editTask(id){
+    const find=()=>(page===8&&by(inboxData.rows,id))||by(t.tasks,id);
+    let task=find();
+    // The owner may have joined after this page loaded. Refresh rather than show someone else as owner.
+    if(task&&!by(t.members,task.owner)){await refresh(page);task=find()}
+    if(!task||!by(t.members,task.owner))throw Error('This follow-up changed. Refresh and try again.');
     const inputTime=new Date((task.due+19800)*1000).toISOString().slice(0,16);
     panel('Follow-up',`<div class="line">${btn('View conversation','detail:'+task.call,'link',2)}${btn('Message draft','draft:'+id,'link',18)}</div>`+field('Next action','note',task.note)+
         sel('Owner','owner',t.members.map(u=>u.name),t.members.findIndex(u=>u.id===task.owner))+
