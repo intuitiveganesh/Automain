@@ -126,11 +126,16 @@ try {
     await click('go:6');
     await click('go:7');
     await click('solution');
-    await send({languages:'English\nMarathi\nHindi\nTamil','next:0':'Return the call','due:0':'1','next:1':'Confirm visit','due:1':'1',
+    await send({languages:'English\nMarathi\nHindi\n<Tamil>','next:0':'Return the call','due:0':'1','next:1':'Confirm visit','due:1':'1',
         'next:2':'','due:2':'0','next:3':'Human handoff','due:3':'0','priority:3':'on',newname:'Quote sent','next:new':'Send quote','due:new':'2'});
-    assert(app.state().solution.languages.includes('Tamil'));
+    assert(app.state().solution.languages.includes('<Tamil>'));
     assert.equal(app.state().solution.outcomes['Quote sent'].due,7200);
     assert(el('workspace').innerHTML.includes('Quote sent'));
+    await click('go:4');
+    await click('campaign');
+    await send({agent:'0',language:'3',name:'Batch 2',audience:'0'});
+    assert(el('workspace').innerHTML.includes('&lt;Tamil&gt;') && !el('workspace').innerHTML.includes('<Tamil>'));
+    await click('go:7');
     await click('admin');
     await click('hold:'+app.state().workspace.id+':pause');
     await send({reason:'Practice suspension'});
