@@ -73,6 +73,7 @@ class Solutions(Base):
         listing = self.client.get("/api/solutions").json()
         self.assertEqual(listing["packs"], [{"id": "clinic", "name": "Clinic", "description": "Fictional clinic front desk."}])
         self.assertEqual(set(listing["plans"]), {"Reception", "Admissions"})
+        self.assertNotIn("paise", json.dumps(listing))
         url = self.clinic()
         s = self.state(url)
         sol = s["solution"]
@@ -139,6 +140,10 @@ class Solutions(Base):
     def test_access(self):
         staff, _ = self.staff()
         self.assertIn("solution", self.state(client=staff))
+        self.assertNotIn("plans", self.state(client=staff)["solution"])  # prices stay owner-only
+        self.assertNotIn("catalog", self.state(client=staff))
+        listing = staff.get("/api/solutions").json()["plans"]
+        self.assertEqual(listing["Reception"], {"seconds": 6000, "days": 30})
         self.assertEqual(staff.put(self.url + "/solution", json=self.edit_body()).status_code, 403)
         other = self.client_for()
         self.signup(other, self.client.post(self.url + "/invitations", json={"email": "x@example.test"}).json()["code"],

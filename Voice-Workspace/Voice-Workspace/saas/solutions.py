@@ -158,6 +158,7 @@ def resolve(db, space):
     config = json.loads(row["config"]) if row else {}
     data.update({k: config[k] for k in ("languages", "outcomes") if k in config})
     data["version"] = row["version"] if row else 0
+    del data["plans"]  # prices are owner-only; owners get them as the snapshot's catalog
     return data
 
 
@@ -211,7 +212,8 @@ def list_packs(request: Request):
     """Industry packs and base plans for the new-workspace form."""
     with tx(False) as db:
         signed_in(db, request)
-    return {"packs": packs(), "plans": {k: v for k, v in plans().items() if v["kind"] == "base"}}
+    base = {k: {"seconds": v["seconds"], "days": v["days"]} for k, v in plans().items() if v["kind"] == "base"}
+    return {"packs": packs(), "plans": base}
 
 
 @router.put(PREFIX+"/solution")
