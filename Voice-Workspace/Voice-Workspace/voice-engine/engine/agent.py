@@ -127,13 +127,14 @@ def converse(profile, language, channel, speech, brain, ended, clock=time.monoto
             if audio is None:
                 result.ended = "hangup" if ended() else "silence"
                 break
-            text, heard = languages.transcribe(speech, audio, language)
+            text, heard = languages.transcribe(speech, audio, language, detect)
             text = text.strip()
             if not text:
                 continue
             result.transcript.append({"speaker": "caller", "text": text})
             language = result.language = tracker.hear(text, heard)  # say() and escalate() speak it from here on
-            bye = said(text, GOODBYE.get(language, GOODBYE["English"]))
+            # Goodbye words of every language of the profile: "ok bye" ends a Hindi call too.
+            bye = said(text, [word for name in profile["languages"] for word in GOODBYE.get(name, [])])
             entry = knowledge.match(profile, text)
             # A goodbye is not an unanswered question: {} keeps on_unanswered quiet, keywords still escalate.
             if reason := knowledge.escalate(profile, text, entry or ({} if bye else None)):
