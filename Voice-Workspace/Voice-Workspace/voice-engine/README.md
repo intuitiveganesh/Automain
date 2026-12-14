@@ -1,5 +1,7 @@
 # Voice engine (pilot)
 
+> **Practice and testing only.** Live calls run on the Control Plane agent, which fetches its profile from the app at every call start (`GET /api/control-plane/agents/{agent}/profile`) and calls the app's tool gateway (see [../saas/CONTROL_PLANE.md](../saas/CONTROL_PLANE.md)). This bundled engine is not the live agent.
+
 The Control Plane side of the app's live voice contract ([../saas/CONTROL_PLANE.md](../saas/CONTROL_PLANE.md)): it takes call intents from the app, places and runs the call, and posts a signed `call.completed` or `call.failed` event back. Architecture: **Plivo** (telephony) → **LiveKit** (media, SIP) → **Sarvam** (Hindi, Marathi and English speech) → **Gemini or OpenAI** (the conversation).
 
 **Status.** Off unless configured: `VOICE_ENGINE_MODE` has no default and the service refuses to start without it. *Fake* mode uses fake providers that never dial or call a vendor, talks only to an app on this machine, and sends that app no events unless `VOICE_ENGINE_FAKE_EVENTS=1` (the app bills every event as a real call). *Live* mode needs every vendor key and refuses to start without them. Free-form AI answers are off unless `VOICE_ENGINE_BRAIN=answers` (an owner decision is pending). **Every real adapter is unverified against the live API**: they were written from memory of the vendors' REST docs, no account or key exists yet, and tests never call them.
