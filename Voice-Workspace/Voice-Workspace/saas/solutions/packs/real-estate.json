@@ -1,0 +1,31 @@
+{
+  "id": "real-estate",
+  "name": "Real estate sales",
+  "description": "Property enquiries, site visits and quotation follow-ups for a builder or broker.",
+  "outcomes": {
+    "Site visit": {"next": "Confirm the site visit slot", "due": 3600, "priority": false},
+    "Quotation requested": {"next": "Send the price sheet and payment plan", "due": 7200, "priority": false},
+    "Not interested": {"next": "", "due": 0, "priority": false}
+  },
+  "templates": [
+    {"id": "property-advisor", "name": "Property advisor", "description": "Answer project questions and book site visits.",
+     "greeting": "Hello, this is the property desk at {business}. Are you looking to buy or rent?",
+     "answer": "Our sales team will share the latest availability and prices with you."},
+    {"id": "enquiry-follow-up", "name": "Enquiry follow-up", "description": "Call opted-in enquiries back and record the next step.",
+     "greeting": "Hello, this is {business} following up on your property enquiry. Is this a good time?",
+     "answer": "Thank you. A sales advisor will call you with the details."}
+  ],
+  "prompts": {
+    "English": {"Site visit": "Can I visit the project this weekend?", "Quotation requested": "Please send me the price for a 2 BHK.",
+                "Not interested": "I am not looking right now, thank you."},
+    "Hindi": {"Site visit": "क्या मैं इस वीकेंड प्रोजेक्ट देखने आ सकता हूँ?", "Quotation requested": "कृपया 2 BHK की कीमत भेज दीजिए।",
+              "Not interested": "अभी मुझे घर नहीं चाहिए, धन्यवाद।"},
+    "Marathi": {"Site visit": "या आठवड्याच्या शेवटी प्रकल्प पाहायला येऊ शकतो का?", "Quotation requested": "कृपया 2 BHK ची किंमत पाठवा.",
+                "Not interested": "सध्या मला घर नको आहे, धन्यवाद."}
+  },
+  "sample_leads": [
+    {"name": "Kiran Demo", "reference": "realty-sample-1", "note": "Fictional buyer. Interested in a 2 BHK, budget to confirm."},
+    {"name": "Farah Demo", "reference": "realty-sample-2", "note": "Fictional buyer. Asked for a weekend site visit."},
+    {"name": "Rohit Demo", "reference": "realty-sample-3", "note": "Fictional tenant enquiry for a rental flat."}
+  ]
+}

@@ -158,3 +158,36 @@ class Solutions(Base):
         self.assertEqual(self.call(self.url).status_code, 200)
         self.assertEqual(self.client.put(self.url + "/solution", json=self.edit_body()).json(), {"version": 1})
         self.assertEqual(self.state()["solution"]["languages"], ["English", "Hindi", "Gujarati"])
+
+
+class ShippedPacks(Base):
+    """The packs in solutions/packs that ship with the app."""
+
+    def setUp(self):
+        super().setUp()
+        solutions._load.cache_clear()
+        self.addCleanup(solutions._load.cache_clear)
+
+    def test_every_pack_loads_and_prompts_each_new_outcome(self):
+        base, packs = solutions.catalog()
+        self.assertEqual(sorted(packs), ["clinic", "collections", "real-estate", "support-desk"])
+        for pack in packs.values():
+            self.assertTrue(pack.templates and pack.sample_leads, pack.id)
+            for outcome in pack.outcomes:
+                for language in base.languages:
+                    self.assertTrue(pack.prompts.get(language, {}).get(outcome), (pack.id, outcome, language))
+            refs = [lead.reference for lead in pack.sample_leads]
+            self.assertTrue(all(r.startswith(("clinic", "realty", "support", "collect")) for r in refs), refs)
+
+    def test_each_pack_seeds_a_workspace(self):
+        for pack in solutions.catalog()[1].values():
+            r = self.client.post("/api/spaces", json={"name": "Demo " + pack.id, "plan": "Reception", "pack": pack.id})
+            self.assertEqual(r.status_code, 200, r.text)
+            s = self.client.get("/api/spaces/" + r.json()["id"]).json()
+            self.assertEqual(s["agents"][0]["name"], pack.templates[0].name)
+            self.assertNotIn("{business}", s["agents"][0]["greeting"])
+            self.assertEqual(sorted(l["reference"] for l in s["leads"]), sorted(l.reference for l in pack.sample_leads))
+            self.assertFalse(any(l["voice"] or l["whatsapp"] for l in s["leads"]))
+            self.assertEqual(s["solution"]["pack_name"], pack.name)
+            for outcome in pack.outcomes:
+                self.assertIn(outcome, s["solution"]["outcomes"])

@@ -1,0 +1,29 @@
+{
+  "id": "collections",
+  "name": "Payment reminders",
+  "description": "Polite payment reminders and promise-to-pay follow-ups. Disputes and hardship go to a person. Keep calls respectful, name the business, and call only between 8 am and 7 pm.",
+  "outcomes": {
+    "Promise to pay": {"next": "Check payment on the promised date", "due": 86400, "priority": false},
+    "Payment made": {"next": "Confirm the payment was received", "due": 3600, "priority": false},
+    "Dispute": {"next": "Human review of the disputed amount", "due": 0, "priority": true},
+    "Hardship": {"next": "Accounts team to discuss options", "due": 3600, "priority": true}
+  },
+  "templates": [
+    {"id": "payment-reminder", "name": "Payment reminder", "description": "A courtesy reminder that records the customer's next step.",
+     "greeting": "Hello, this is a courtesy call from {business} about your account. Is this a good time to talk?",
+     "answer": "Thank you. Our accounts team will confirm the details with you during working hours."}
+  ],
+  "prompts": {
+    "English": {"Promise to pay": "I will pay by Friday.", "Payment made": "I already paid yesterday.",
+                "Dispute": "I do not agree with this amount.", "Hardship": "I lost my job and cannot pay right now."},
+    "Hindi": {"Promise to pay": "मैं शुक्रवार तक भुगतान कर दूँगा।", "Payment made": "मैंने कल ही भुगतान कर दिया है।",
+              "Dispute": "मैं इस रकम से सहमत नहीं हूँ।", "Hardship": "मेरी नौकरी चली गई है, अभी भुगतान नहीं कर सकता।"},
+    "Marathi": {"Promise to pay": "मी शुक्रवारपर्यंत पैसे भरतो.", "Payment made": "मी कालच पैसे भरले आहेत.",
+                "Dispute": "मला ही रक्कम मान्य नाही.", "Hardship": "माझी नोकरी गेली आहे, आत्ता पैसे भरू शकत नाही."}
+  },
+  "sample_leads": [
+    {"name": "Suresh Demo", "reference": "collect-sample-1", "note": "Fictional account. Instalment due this week."},
+    {"name": "Priya Demo", "reference": "collect-sample-2", "note": "Fictional account. Says payment was already made."},
+    {"name": "Imran Demo", "reference": "collect-sample-3", "note": "Fictional account. Questioned the amount last month."}
+  ]
+}

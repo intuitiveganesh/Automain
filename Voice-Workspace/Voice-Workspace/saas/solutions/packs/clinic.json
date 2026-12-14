@@ -1,0 +1,28 @@
+{
+  "id": "clinic",
+  "name": "Clinic front desk",
+  "description": "Appointments, reschedules and report enquiries for a clinic or dental practice. Medical questions go to staff.",
+  "outcomes": {
+    "Rescheduled": {"next": "Confirm the new appointment slot", "due": 3600, "priority": false},
+    "Report ready": {"next": "Share report collection details", "due": 7200, "priority": false},
+    "Urgent symptoms": {"next": "Doctor or nurse to call back now", "due": 0, "priority": true}
+  },
+  "templates": [
+    {"id": "clinic-receptionist", "name": "Clinic receptionist", "description": "Book and move appointments and answer report questions.",
+     "greeting": "Hello, you have reached {business}. I can help with appointments and reports. How can I help?",
+     "answer": "The front desk will confirm this for you. For a medical emergency, please call 112 or go to the nearest hospital."}
+  ],
+  "prompts": {
+    "English": {"Rescheduled": "Can I move my appointment to another day?", "Report ready": "Are my test reports ready?",
+                "Urgent symptoms": "I have chest pain and need to speak to the doctor."},
+    "Hindi": {"Rescheduled": "क्या मैं अपना अपॉइंटमेंट किसी और दिन कर सकता हूँ?", "Report ready": "क्या मेरी जाँच की रिपोर्ट तैयार है?",
+              "Urgent symptoms": "मुझे सीने में दर्द है, डॉक्टर से बात करनी है।"},
+    "Marathi": {"Rescheduled": "माझी अपॉइंटमेंट दुसऱ्या दिवशी करता येईल का?", "Report ready": "माझे तपासणी अहवाल तयार आहेत का?",
+                "Urgent symptoms": "माझ्या छातीत दुखत आहे, डॉक्टरांशी बोलायचे आहे."}
+  },
+  "sample_leads": [
+    {"name": "Anita Demo", "reference": "clinic-sample-1", "note": "Fictional patient. Follow-up visit for a dental check-up."},
+    {"name": "Vikram Demo", "reference": "clinic-sample-2", "note": "Fictional patient. Waiting for blood test reports."},
+    {"name": "Sunita Demo", "reference": "clinic-sample-3", "note": "Fictional patient. Asked to move a Friday appointment."}
+  ]
+}
