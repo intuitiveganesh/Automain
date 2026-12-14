@@ -84,6 +84,11 @@ CREATE TABLE IF NOT EXISTS job_messages(
  space TEXT, job TEXT, rule TEXT, body TEXT NOT NULL, PRIMARY KEY(space,job),
  FOREIGN KEY(space,job) REFERENCES jobs(space,id));
 -- End message rules.
+-- Do not contact: the person asked not to be contacted. Blocks campaign calls and WhatsApp.
+CREATE TABLE IF NOT EXISTS do_not_contact(
+ space TEXT, lead TEXT, actor TEXT REFERENCES users, at INTEGER NOT NULL, PRIMARY KEY(space,lead),
+ FOREIGN KEY(space,lead) REFERENCES leads(space,id));
+-- End do not contact.
 CREATE INDEX IF NOT EXISTS history ON calls(space,created DESC);
 CREATE INDEX IF NOT EXISTS due_jobs ON jobs(status,due);
 CREATE INDEX IF NOT EXISTS pending ON tasks(space,closed,due);

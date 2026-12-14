@@ -97,6 +97,11 @@ def signed_in(db, request):
     return dict(user)
 
 
+def do_not_contact(db, space, lead):
+    """The contact asked not to be contacted: no campaign calls and no WhatsApp, whatever their consent says."""
+    return db.execute("SELECT 1 FROM do_not_contact WHERE space=? AND lead=?", (space, lead)).fetchone() is not None
+
+
 def member(db, request, space, owner=False):
     user = signed_in(db, request)
     user["role"] = one(db, "SELECT role FROM team WHERE space=? AND user=?", space, user["id"])["role"]

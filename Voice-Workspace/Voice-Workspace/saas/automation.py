@@ -13,7 +13,7 @@ from fastapi import APIRouter, Request
 from pydantic import Field, StringConstraints
 
 import solutions
-from core import PREFIX, Input, Label, Text, audit, member, now, one, require, rows, tx, uid
+from core import PREFIX, Input, Label, Text, audit, do_not_contact, member, now, one, require, rows, tx, uid
 
 router = APIRouter()
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -71,7 +71,7 @@ def queue(db, space, actor, call, ws, contact, agent, outcome, next_step, due):
     values = {"name": contact["name"], "business": ws["name"], "agent": agent, "next_step": next_step,
               "due": when(due) if next_step else ""}
     for action in json.loads(ws["actions"]):
-        if action == "whatsapp" and not contact["whatsapp"]:
+        if action == "whatsapp" and (not contact["whatsapp"] or do_not_contact(db, space, contact["id"])):
             continue
         ruled = [r for r in rules if r["action"] == action]
         chosen = next((r for r in ruled if r["active"] and r["outcome"] in (outcome, ANY)), None)

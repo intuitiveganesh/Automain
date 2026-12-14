@@ -11,7 +11,7 @@ import httpx
 from fastapi import APIRouter, Request
 
 import automation
-from core import (PREFIX, Input, audit, member, now, one, record, require, rows, tx, uid)
+from core import (PREFIX, Input, audit, do_not_contact, member, now, one, record, require, rows, tx, uid)
 
 router = APIRouter()
 
@@ -27,7 +27,8 @@ def permitted(db, space, job):
     if db.execute("SELECT 1 FROM holds WHERE space=?", (space,)).fetchone():
         return False
     enabled = not ws["paused"] and job["action"] in json.loads(ws["actions"])
-    return (enabled and (job["action"] != "whatsapp" or contact["whatsapp"])
+    whatsapp_ok = contact["whatsapp"] and not do_not_contact(db, space, contact["id"])
+    return (enabled and (job["action"] != "whatsapp" or whatsapp_ok)
             and automation.rule_active(db, space, job["id"]))
 
 

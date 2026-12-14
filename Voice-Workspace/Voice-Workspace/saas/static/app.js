@@ -243,18 +243,18 @@ function leads(){
 }
 function leadRows(){
     return t.leads.filter(l=>(l.name+' '+l.reference).toLowerCase().includes(filter)).map(l=>
-        entry(l.name,l.reference+' · '+(l.note||'No notes'),l.voice?pill('Voice opt-in','green'):pill('Inbound only',''),'lead:'+l.id)
+        entry(l.name,l.reference+' · '+(l.note||'No notes'),l.dnc?pill('Do not contact','red'):l.voice?pill('Voice opt-in','green'):pill('Inbound only',''),'lead:'+l.id)
     ).join('')||empty('No matching contacts. Add a sample lead to get started.');
 }
 function editLead(id){
     const l=by(t.leads,id)||{version:0};
     const history=t.calls.filter(c=>c.lead===id);
     panel(id?'Lead details':'New lead',field('Contact name','name',l.name)+field('Unique contact reference','reference',l.reference)+
-        area('Notes','note',l.note,false)+check('Opted in to outbound calls','voice',l.voice)+check('Opted in to WhatsApp','whatsapp',l.whatsapp)+
+        area('Notes','note',l.note,false)+check('Opted in to outbound calls','voice',l.voice)+check('Opted in to WhatsApp','whatsapp',l.whatsapp)+check('Do not contact · no campaign calls or WhatsApp, whatever the opt-ins say','dnc',l.dnc)+
         area('Opt-in evidence · source and date','evidence','',false)+info('Use fictional contacts. Record evidence when granting or changing consent.')+
         (history.length?`<div class="cut"><h3>Call history</h3>${callRows(history)}</div>`:''),
         'Save lead',async x=>{
-            await api(base()+'/leads'+(id?'/'+id:''),id?'PUT':'POST',{...x,voice:!!x.voice,whatsapp:!!x.whatsapp,version:l.version});
+            await api(base()+'/leads'+(id?'/'+id:''),id?'PUT':'POST',{...x,voice:!!x.voice,whatsapp:!!x.whatsapp,dnc:!!x.dnc,version:l.version});
             await refresh(3,'Lead saved');
         });
 }
@@ -295,7 +295,7 @@ async function detail(id){
 // Outreach and automation queue
 function campaigns(){
     return head('Campaigns','Practice outbound calling with consent checks.',btn('New campaign','campaign','primary',11))+
-        card(`<div class="line">${tile(3,'green')}<div><h2>${t.leads.filter(l=>l.voice).length} eligible contacts</h2><p class="sub">Only leads with voice opt-in can be included.</p></div></div>`)+
+        card(`<div class="line">${tile(3,'green')}<div><h2>${t.leads.filter(l=>l.voice&&!l.dnc).length} eligible contacts</h2><p class="sub">Only leads with voice opt-in and no do-not-contact request can be included.</p></div></div>`)+
         `<div class="two sp">${t.campaigns.map(c=>card(`<div class="row"><h2>${esc(c.name)}</h2>${badge(c.status)}</div>
             <p class="sub">${esc(c.language)} · ${c.total} contacts</p><div class="feature sp">${c.done} complete · ${c.excluded} excluded · ${c.pending} remaining</div>
             <div class="actions sp">${['cancelled','done'].includes(c.status)?'':btn('Run '+Math.min(c.pending,10)+' tests','batch:'+c.id+':run','primary')+
@@ -303,7 +303,7 @@ function campaigns(){
             ${btn('Results','results:'+c.id,'link')}</div>`)).join('')||empty('Create a draft to review your audience.')}</div>`;
 }
 function campaign(){
-    const eligible=t.leads.filter(l=>l.voice), active=t.agents.filter(a=>a.active);
+    const eligible=t.leads.filter(l=>l.voice&&!l.dnc), active=t.agents.filter(a=>a.active);
     if(!active.length||!eligible.length)return panel('Before you start',info('An active agent and at least one voice opt-in are required.')+btn('Review agents','go:1')+btn('Review leads','go:3'));
     panel('New campaign',field('Campaign name','name')+sel('Active agent','agent',active.map(a=>a.name),0)+sel('Language','language',languages(),0)+
         '<h3>Audience · up to 100</h3><div class="ticklist">'+eligible.map((l,i)=>`<label><input name="audience" type="checkbox" value="${i}">${esc(l.name)} · ${esc(l.reference)}</label>`).join('')+'</div>',

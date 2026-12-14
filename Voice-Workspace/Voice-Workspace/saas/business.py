@@ -9,7 +9,7 @@ import automation
 import billing
 import knowledge
 import solutions
-from core import (PREFIX, Input, Label, Language, Note, Text, audit, member, now, once,
+from core import (PREFIX, Input, Label, Language, Note, Text, audit, do_not_contact, member, now, once,
                   one, record, require, rows, tx, uid)
 
 router = APIRouter()
@@ -51,6 +51,7 @@ class Lead(Input):
     voice: bool = False
     whatsapp: bool = False
     evidence: Note = ""
+    dnc: bool | None = None  # do not contact; omitted leaves it unchanged
     version: int = 0
 
 
@@ -93,7 +94,8 @@ def snapshot(request: Request, space: str):
             "workspace": ws, "agents": agents, "role": user["role"], "solution": solutions.resolve(db, space),
             "members": rows(db, "SELECT id,name,role FROM team JOIN users ON team.user=users.id WHERE space=?", space),
             "balance": billing.funds(db, space),
-            "leads": rows(db, "SELECT * FROM leads WHERE space=? ORDER BY updated DESC,rowid DESC", space),
+            "leads": rows(db, """SELECT l.*,EXISTS(SELECT 1 FROM do_not_contact d WHERE d.space=l.space AND d.lead=l.id) dnc
+                          FROM leads l WHERE l.space=? ORDER BY l.updated DESC,l.rowid DESC""", space),
             "tasks": rows(db, "SELECT * FROM tasks WHERE space=? ORDER BY closed,due", space),
             "calls": rows(db, """SELECT id,lead,agent,revision,campaign,language,outcome,seconds,created,
                               json_extract(snapshot,'$.name') agent_name FROM calls WHERE space=? ORDER BY rowid DESC""", space),
@@ -158,6 +160,12 @@ def lead(request: Request, space: str, data: Lead, ident: str = ""):
         if changed:
             db.execute("INSERT INTO consent VALUES(?,?,?,?,?,?,?)",
                        (space, ident, data.voice, data.whatsapp, data.evidence, user["id"], now()))
+        if data.dnc is not None and data.dnc != do_not_contact(db, space, ident):
+            if data.dnc:
+                db.execute("INSERT INTO do_not_contact VALUES(?,?,?,?)", (space, ident, user["id"], now()))
+            else:
+                db.execute("DELETE FROM do_not_contact WHERE space=? AND lead=?", (space, ident))
+            audit(db, space, user["id"], "lead.do_not_contact" if data.dnc else "lead.contact_allowed", ident)
         audit(db, space, user["id"], "lead.saved", ident)
         return {"id": ident}
 
@@ -254,6 +262,7 @@ def campaign(request: Request, space: str, data: Campaign):
             for lead_id in set(data.leads):
                 contact = record(db, "leads", space, lead_id)
                 require(contact["voice"], "Contact without consent", 403)
+                require(not do_not_contact(db, space, lead_id), "Contact asked not to be contacted", 403)
                 db.execute("INSERT INTO audience(space,campaign,lead) VALUES(?,?,?)", (space, ident, lead_id))
             audit(db, space, actor, "campaign.created", ident)
             return {"id": ident}
@@ -276,6 +285,7 @@ def advance(request: Request, space: str, ident: str, action: Literal["run", "pa
                                   ON l.space=a.space AND l.id=a.lead WHERE a.space=? AND campaign=?
                                   AND state='queued' ORDER BY a.rowid LIMIT 11""", space, ident)
                 for person in audience[:10]:
+                    person["voice"] = person["voice"] and not do_not_contact(db, space, person["lead"])
                     if person["voice"]:
                         simulate(db, space, actor, Call(lead=person["lead"], agent=c["agent"],
                                  language=c["language"], outcome="Callback"), ident)
