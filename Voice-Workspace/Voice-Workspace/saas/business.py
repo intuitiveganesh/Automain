@@ -122,6 +122,9 @@ def snapshot(request: Request, space: str):
                                 AND x.reason='no_phone') no_phone FROM campaigns c
                                JOIN audience a ON c.id=a.campaign AND c.space=a.space WHERE c.space=?
                                GROUP BY c.id ORDER BY c.created DESC""", space),
+                # Live dial results with no clear answer, for the owner to settle after checking the Control Plane.
+                live_review=rows(db, """SELECT campaign,lead,updated FROM live_audience WHERE space=? AND state='review'
+                                 ORDER BY updated""", space),
                 jobs=rows(db, """SELECT j.id,j.call,j.action,j.status,j.attempts,j.due,m.body message,m.rule,w.reason FROM jobs j
                           LEFT JOIN job_messages m ON m.space=j.space AND m.job=j.id
                           LEFT JOIN wa_sends w ON w.space=j.space AND w.job=j.id WHERE j.space=? ORDER BY j.rowid DESC""", space),

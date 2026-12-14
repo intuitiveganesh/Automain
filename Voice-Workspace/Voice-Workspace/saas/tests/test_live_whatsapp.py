@@ -365,3 +365,61 @@ class Webhook(LiveBase):
         self.assertEqual(next(j for j in state["jobs"] if j["id"] == job)["status"], "sent")
         self.assertEqual(state["leads"][0]["dnc"], 0)
         self.assertNotIn("whatsapp.delivered", [e["event"] for e in self.state()["audit"]])
+
+
+class Resolve(LiveBase):
+    """The owner settles a WhatsApp job in review. Nothing is sent from the resolve request itself."""
+
+    def setUp(self):
+        super().setUp()
+        self.post("/rules", TEMPLATED)
+        self.job_id = self.queued()
+        self.http.side_effect = httpx.ReadTimeout("slow")
+        self.assertEqual(whatsapp.run_whatsapp(self.space), "review")
+        self.http.reset_mock()
+        self.http.side_effect = None
+
+    def resolve(self, resolution, client=None, key=None):
+        self.keys += 1
+        return (client or self.client).post(self.url + "/jobs/" + self.job_id + "/review", json={"resolution": resolution},
+                                            headers={"Idempotency-Key": key or "k%d" % self.keys})
+
+    def test_mark_sent(self):
+        self.assertEqual(self.resolve("sent").json(), {"status": "sent"})
+        row = self.job(self.job_id)
+        self.assertEqual((row["status"], row["reason"]), ("sent", whatsapp.MARKED))
+        self.assertEqual(whatsapp.run_whatsapp(self.space), "idle")
+        self.http.assert_not_called()
+        self.assertIn("whatsapp.marked_sent", [a["event"] for a in self.state()["audit"]])
+        self.assertEqual(self.resolve("sent").json(), {"status": "sent"})  # repeat: no change
+        self.assertEqual(self.resolve("resend").status_code, 409)
+
+    def test_allow_resend_queues_one_more_send_for_the_sender(self):
+        self.assertEqual(self.resolve("resend").json(), {"status": "queued"})
+        self.http.assert_not_called()  # the request itself sends nothing
+        self.assertEqual(self.job(self.job_id)["reason"], whatsapp.RESENT)
+        self.assertEqual(self.resolve("resend").json(), {"status": "queued"})  # repeat: still one job, queued
+        self.assertEqual([a["event"] for a in self.state()["audit"]].count("whatsapp.resend_allowed"), 1)
+        self.assertEqual(whatsapp.run_whatsapp(self.space), "sent")
+        self.assertEqual(self.http.call_count, 1)
+        self.assertEqual(self.resolve("resend").status_code, 409)  # sent now: not in review
+
+    def test_owner_only_and_validated(self):
+        staff, _ = self.staff()
+        self.assertEqual(self.resolve("sent", client=staff).status_code, 403)
+        self.assertEqual(self.resolve("delivered").status_code, 422)
+        self.assertEqual(self.client.post(self.url + "/jobs/nope/review", json={"resolution": "sent"}).status_code, 404)
+        sheets = next(j["id"] for j in self.state()["jobs"] if j["action"] == "sheets")
+        r = self.client.post(self.url + "/jobs/" + sheets + "/review", json={"resolution": "sent"},
+                             headers={"Idempotency-Key": "sheets"})
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(self.job(self.job_id)["status"], "review")
+
+    def test_repeated_resends_reach_the_end_of_the_retry_schedule(self):
+        """Each review counts an attempt, so a resent job can be past five attempts when Meta rejects it."""
+        with core.tx() as db:
+            db.execute("UPDATE jobs SET attempts=5 WHERE id=?", (self.job_id,))
+        self.resolve("resend")
+        self.http.return_value = httpx.Response(400, json={"error": {"code": 131026}})
+        self.assertEqual(whatsapp.run_whatsapp(self.space), "dead")
+        self.assertEqual(self.job(self.job_id)["status"], "dead")

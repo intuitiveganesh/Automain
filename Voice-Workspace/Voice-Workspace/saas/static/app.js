@@ -355,7 +355,19 @@ function campaigns(){
             <p class="sub">${esc(c.language)} · ${c.total} contacts</p><div class="feature sp">${c.done} complete · ${c.excluded} excluded · ${c.pending} remaining${c.dialing?' · '+c.dialing+' dialing':''}${c.no_phone?' · '+c.no_phone+' excluded without phone':''}${c.unreached?' · '+c.unreached+' not reached':''}${c.review?' · '+c.review+' to review':''}</div>
             <div class="actions sp">${['cancelled','done'].includes(c.status)?'':btn((t.live_calls?'Call ':'Run ')+Math.min(c.pending,10)+(t.live_calls?'':' tests'),'batch:'+c.id+':run','primary')+
                 (c.status==='running'?btn('Pause','batch:'+c.id+':pause'):'')+btn('Cancel','batch:'+c.id+':cancel','link')}
-            ${btn('Results','results:'+c.id,'link')}</div>`)).join('')||empty('Create a draft to review your audience.')}</div>`;
+            ${c.review?btn('Resolve '+c.review,'callreview:'+c.id,'link'):''}${btn('Results','results:'+c.id,'link')}</div>`)).join('')||empty('Create a draft to review your audience.')}</div>`;
+}
+// Live dial results with no clear answer. The owner checks the Control Plane, then records what happened.
+function callReview(id){
+    const list=t.live_review.filter(r=>r.campaign===id);
+    panel('Calls to review',info('The Control Plane gave no clear answer for these calls, so they may have been placed. Look each one up there by its key, then record what happened. Nothing is dialled again.','amber')+
+        (list.map(r=>item(person(r.lead)?.name??'Contact','Key voice:'+sid+':'+id+':'+r.lead+' · unclear since '+stamp(r.updated)+' IST',
+            `<div class="line">${btn('Mark called','callresolve:'+id+':'+r.lead+':called','link')}${btn('Mark not called','callresolve:'+id+':'+r.lead+':not_called','link')}</div>`)).join('')||empty('Nothing left to review.')));
+}
+async function callResolve(id,lead,resolution){
+    await post('/campaigns/'+id+'/review/'+lead,{resolution},getKey());
+    await refresh(4,resolution==='called'?'Marked called':'Marked not called');
+    if(t.live_review.some(r=>r.campaign===id))callReview(id);
 }
 function campaign(){
     const eligible=t.leads.filter(l=>l.voice&&!l.dnc), active=t.agents.filter(a=>a.active);
@@ -381,6 +393,7 @@ function batch(id,action){
 function jobRow(j){
     const live=j.action==='whatsapp'&&t.whatsapp?.live;
     return item(actions()[j.action]||j.action,j.status+' · '+j.attempts+' attempts'+(j.reason?' · '+j.reason:'')+(j.message?' · “'+j.message+'”':''),
+        j.status==='review'?`<div class="line">${badge(j.status)}${btn('Resolve','wareview:'+j.id,'link')}</div>`:
         !live&&['queued','failed'].includes(j.status)?btn('Review','job:'+j.id,'link'):badge(j.status));
 }
 function automations(){
@@ -614,6 +627,10 @@ const handlers={
     results:id=>panel('Campaign results',callRows(t.calls.filter(c=>c.campaign===id))),
     rules,rule:editRule,delrule:deleteRule,chip,preview,resolve,draft,copy,tab:k=>{view.tab=k;view.shown=50;return loadInbox()},inboxmore:()=>{view.shown=Math.min(200,view.shown+50);return loadInbox()},job:id=>panel('Practice delivery',info('Simulate an acknowledgement or retryable failure. No message will leave the app.')+
         btn('Simulate delivery','deliver:'+id+':ok','primary')+btn('Simulate failure','deliver:'+id+':fail')),
+    callreview:callReview,callresolve:callResolve,
+    wareview:id=>panel('WhatsApp message to review',info('Meta gave no clear answer, so this message may have gone out. Check WhatsApp Manager first and allow a resend only if it did not arrive. Nothing is sent again automatically.','amber')+
+        btn('Mark sent','waresolve:'+id+':sent','primary')+btn('Allow resend','waresolve:'+id+':resend')),
+    waresolve:async(id,resolution)=>{await post('/jobs/'+id+'/review',{resolution},getKey());await refresh(page,resolution==='sent'?'Marked sent':'Back in the queue for one more send')},
     deliver:async(id,result)=>{const j=await post('/jobs/'+id+'/practice',{success:result==='ok'});await refresh(5,'Action '+j.status)},
     ledger:()=>panel('Latest 100 entries',t.ledger.map(l=>item(l.event.split('/')[0],stamp(l.at),pill((l.delta>=0?'+':'−')+dur(Math.abs(l.delta))))).join('')),
     buy,order:showOrder,pay:async(id,result)=>{await post('/orders/'+id+'/practice',{success:result==='ok'});await refresh(6);showOrder(id)},

@@ -158,6 +158,29 @@ try {
     await click('delrule:'+app.state().rules[0].id);
     await send();
     assert.equal(app.state().rules.length,0);
+    // Review items from the live adapters, set up in the database as the adapters would leave them.
+    const sql=async(statement,...args)=>{
+        const child=spawn(env.PYTHON||'python',['-c','import sqlite3,sys;db=sqlite3.connect(sys.argv[1]);db.execute(sys.argv[2],sys.argv[3:]);db.commit()',
+            env.VOICE_DB,statement,...args]);
+        assert.equal((await once(child,'exit'))[0],0);
+    };
+    const waJob=app.state().jobs.find(j=>j.action==='whatsapp').id;
+    await sql("UPDATE jobs SET status='review' WHERE id=?",waJob);
+    await click('go:5');
+    await click('refresh');
+    await click('wareview:'+waJob);
+    assert(el('box').innerHTML.includes('Allow resend'));
+    await click('waresolve:'+waJob+':resend');
+    assert.equal(by(app.state().jobs,waJob).status,'queued');
+    const batch=app.state().campaigns.find(c=>c.name==='Batch'), contact=app.state().leads[0].id;
+    await sql("UPDATE audience SET state='review' WHERE campaign=? AND lead=?",batch.id,contact);
+    await sql("INSERT INTO live_audience VALUES(?,?,?,?,'review',NULL,NULL,strftime('%s'))",space,batch.id,contact,randomBytes(12).toString('hex'));
+    await click('go:4');
+    await click('refresh');
+    await click('callreview:'+batch.id);
+    assert(el('box').innerHTML.includes('Mark not called') && el('box').innerHTML.includes('voice:'+space+':'+batch.id));
+    await click('callresolve:'+batch.id+':'+contact+':not_called');
+    assert.deepEqual([by(app.state().campaigns,batch.id).excluded,app.state().live_review.length],[1,0]);
     await click('go:6');
     await click('buy:Pack');
     await send();

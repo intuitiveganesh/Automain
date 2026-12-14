@@ -11,13 +11,14 @@ import hmac
 import json
 import re
 import unicodedata
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
 import connectors
-from core import audit, now, phone, record, require, rows, tx, uid
+from core import PREFIX, Input, audit, member, now, once, phone, record, require, rows, tx, uid
 
 router = APIRouter()
 WEBHOOK = "/api/whatsapp/webhook"
@@ -25,6 +26,12 @@ STOP = {"stop", "unsubscribe", "बंद", "थांबवा"}  # trimmed and
 RANK = {"review": 0, "sent": 1, "delivered": 2, "read": 3}  # status events only move a job forward
 MESSAGE_ID = re.compile(r"[A-Za-z0-9.+/=_-]{1,200}")
 REVIEW = "No clear reply from Meta. Check WhatsApp Manager before sending again."
+RESENT = "The owner checked WhatsApp Manager and allowed one more send."
+MARKED = "The owner checked WhatsApp Manager and marked it sent."
+
+
+class Resolution(Input):
+    resolution: Literal["sent", "resend"]
 
 
 def bound(space):
@@ -175,6 +182,34 @@ def inbound(db, space, message):
             # Bump the version so an editor opened before the STOP cannot save over it.
             db.execute("UPDATE leads SET version=version+1,updated=? WHERE space=? AND id=?", (now(), space, lead["lead"]))
             audit(db, space, "whatsapp", "lead.do_not_contact", lead["lead"])
+
+
+@router.post(PREFIX+"/jobs/{ident}/review")
+def resolve(request: Request, space: str, ident: str, data: Resolution):
+    """Owner settles a WhatsApp job in review after checking WhatsApp Manager: sent, or back to the queue for one
+    more send by the sender. Nothing is sent from here. Repeating the same resolution changes nothing."""
+    with tx() as db:
+        actor = member(db, request, space, True)["id"]
+
+        def apply():
+            job = record(db, "jobs", space, ident)
+            require(job["action"] == "whatsapp", "Not a WhatsApp job", 409)
+            done = ("sent", "delivered", "read") if data.resolution == "sent" else ("queued",)
+            if job["status"] in done:
+                return {"status": job["status"]}
+            require(job["status"] == "review", "Only a WhatsApp job in review can be resolved", 409)
+            if data.resolution == "sent":
+                db.execute("UPDATE jobs SET status='sent',lease=NULL WHERE space=? AND id=?", (space, ident))
+                # Keep any Meta message ID so later status events still move the job forward.
+                db.execute("UPDATE wa_sends SET reason=? WHERE space=? AND job=?", (MARKED, space, ident))
+                audit(db, space, actor, "whatsapp.marked_sent", ident)
+                return {"status": "sent"}
+            db.execute("UPDATE jobs SET status='queued',lease=NULL,due=? WHERE space=? AND id=?", (now(), space, ident))
+            note(db, space, ident, RESENT)
+            audit(db, space, actor, "whatsapp.resend_allowed", ident)
+            return {"status": "queued"}
+
+        return once(db, request, space, actor, "wareview/" + ident, data.model_dump(), apply)
 
 
 @router.get(WEBHOOK)

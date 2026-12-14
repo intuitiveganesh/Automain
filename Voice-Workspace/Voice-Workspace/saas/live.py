@@ -21,7 +21,7 @@ import billing
 import business
 import connectors
 import solutions
-from core import Input, audit, do_not_contact, now, one, phone, record, require, rows, tx, uid
+from core import PREFIX, Input, audit, do_not_contact, member, now, once, one, phone, record, require, rows, tx, uid
 
 router = APIRouter()
 ACTOR = "control-plane"
@@ -57,6 +57,10 @@ class Failed(Input):
     tenant: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
     intent_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{24}$")]
     reason: Literal["no_answer", "busy", "failed", "cancelled"]
+
+
+class Resolution(Input):
+    resolution: Literal["called", "not_called"]
 
 
 class Event(Input):
@@ -128,9 +132,9 @@ def completed(db, space, tenant, data):
         found = rows(db, "SELECT * FROM live_audience WHERE space=? AND intent=?", space, data.intent_id)
         require(found and data.direction == "outbound", "Unknown campaign intent", 422)
         intent = found[0]
-        # A late completion for an unreached row still counts: the call happened.
-        require(intent["state"] in OPEN_TO_COMPLETION and intent["remote"] in (None, data.call_id),
-                "Intent already has a call", 409)
+        # A late completion still counts: the call happened. Rows the owner resolved by hand have no call recorded.
+        require((intent["state"] in OPEN_TO_COMPLETION or intent["reason"] == "owner_resolved")
+                and intent["remote"] in (None, data.call_id), "Intent already has a call", 409)
         contact = record(db, "leads", space, intent["lead"])
         agent = record(db, "agents", space, record(db, "campaigns", space, intent["campaign"])["agent"])
     else:
@@ -331,3 +335,26 @@ def send(space, campaign, intents):
                 db.execute("UPDATE audience SET state='review' WHERE space=? AND campaign=? AND lead=?",
                            (space, campaign, item["lead"]))
             audit(db, space, ACTOR, "cp.intent_review", item["intent"])
+
+
+@router.post(PREFIX+"/campaigns/{campaign}/review/{lead}")
+def resolve(request: Request, space: str, campaign: str, lead: str, data: Resolution):
+    """Owner settles a dial result under review after checking the Control Plane: called (done, no call recorded)
+    or not called (excluded). Nothing is dialled again. Repeating the same resolution changes nothing."""
+    with tx() as db:
+        actor = member(db, request, space, True)["id"]
+
+        def apply():
+            row = one(db, "SELECT * FROM live_audience WHERE space=? AND campaign=? AND lead=?", space, campaign, lead)
+            state = "done" if data.resolution == "called" else "excluded"
+            if row["state"] == state and row["reason"] == "owner_resolved":
+                return {"state": state}
+            require(row["state"] == "review", "Only a dial result under review can be resolved", 409)
+            db.execute("UPDATE live_audience SET state=?,reason='owner_resolved',updated=? WHERE space=? AND intent=?",
+                       (state, now(), space, row["intent"]))
+            db.execute("UPDATE audience SET state=? WHERE space=? AND campaign=? AND lead=?", (state, space, campaign, lead))
+            audit(db, space, actor, "cp.review_" + data.resolution, row["intent"])
+            close(db, space, campaign)
+            return {"state": state}
+
+        return once(db, request, space, actor, "review/" + campaign + "/" + lead, data.model_dump(), apply)
