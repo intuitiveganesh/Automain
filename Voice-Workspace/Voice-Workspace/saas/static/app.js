@@ -393,7 +393,7 @@ const builtIn=['Callback','Booked','Answered','Escalated'];
 function outcomeRow(key,o,label){
     return `<fieldset class="cut"><legend>${label}</legend>
         <label>Next step · leave empty for no task<input name="next:${key}" maxlength="100" value="${esc(o.next)}"></label>
-        <label>Due in hours<input name="due:${key}" type="number" min="0" max="720" step="0.25" value="${o.due/3600}"></label>
+        <label>Due in hours<input name="due:${key}" type="number" min="0" max="720" step="any" value="${o.due/3600}"></label>
         ${check('Counts as priority','priority:'+key,o.priority)}</fieldset>`;
 }
 function solution(){
@@ -480,7 +480,7 @@ function editRule(id){
         `<label>Message<textarea id="ruletemplate" name="template" maxlength="1000" required>${esc(r.template)}</textarea></label>`+
         `<div class="line wrap">${fields.map(f=>btn('{'+f+'}','chip:'+f,'chip')).join('')}</div>`+
         `<div class="feature green" id="rulepreview" aria-live="polite">Preview loads here.</div>`+
-        `<label>Wait before sending · minutes<input name="delay" type="number" min="0" max="10080" step="1" value="${r.delay/60}"></label>`+
+        `<label>Wait before sending · minutes<input name="delay" type="number" min="0" max="10080" step="any" value="${r.delay/60}"></label>`+
         check('Active','active',r.active)+info('WhatsApp messages still need the contact’s WhatsApp opt-in. Nothing leaves the app in practice mode.'),
         'Save rule',async x=>{
             await api(base()+'/rules'+(id?'/'+id:''),id?'PUT':'POST',{name:x.name,outcome:outs[x.outcome],action:acts[x.action],
