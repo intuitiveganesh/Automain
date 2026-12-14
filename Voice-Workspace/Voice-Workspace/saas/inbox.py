@@ -11,7 +11,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
 
 import solutions
-from core import PREFIX, member, now, one, rows, tx
+from core import PREFIX, do_not_contact, member, now, one, rows, tx
 
 router = APIRouter()
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -108,12 +108,13 @@ def draft(request: Request, space: str, ident: str):
     """A follow-up message for staff to copy. Nothing is sent from here."""
     with tx(False) as db:
         member(db, request, space)
-        r = one(db, """SELECT t.note,t.closed,c.language,l.name,l.whatsapp,s.name business FROM tasks t
+        r = one(db, """SELECT t.note,t.closed,c.language,l.id lead,l.name,l.whatsapp,s.name business FROM tasks t
                        JOIN calls c ON c.space=t.space AND c.id=t.call JOIN leads l ON l.space=c.space AND l.id=c.lead
                        JOIN spaces s ON s.id=t.space WHERE t.space=? AND t.id=?""", space, ident)
+        dnc = do_not_contact(db, space, r["lead"])
     language = r["language"] if r["language"] in DRAFTS else "English"
     hello, pending, done = DRAFTS[language]
     # Only these constant templates are format strings; user values are passed as arguments.
     values = {"first": r["name"].split()[0], "business": r["business"], "note": r["note"].rstrip(".।")}
     text = hello.format(**values) + " " + (done if r["closed"] else pending.format(**values))
-    return {"text": text, "language": language, "whatsapp_opt_in": bool(r["whatsapp"])}
+    return {"text": text, "language": language, "whatsapp_opt_in": bool(r["whatsapp"]) and not dnc, "dnc": dnc}

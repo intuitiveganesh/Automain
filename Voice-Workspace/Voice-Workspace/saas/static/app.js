@@ -465,7 +465,8 @@ async function resolve(id){
 async function draft(id){
     const d=await api(base()+'/tasks/'+id+'/draft');
     panel('Message draft',info('Copy this message into your own WhatsApp or SMS app. Nothing is sent from here.','blue')+
-        (d.whatsapp_opt_in?'':info('This contact has not opted in to WhatsApp. Use another approved channel.','amber'))+
+        (d.dnc?info('This contact asked not to be contacted. Do not send this message.','red'):
+         d.whatsapp_opt_in?'':info('This contact has not opted in to WhatsApp. Use another approved channel.','amber'))+
         `<label>Message · ${esc(d.language)}<textarea id="draft" class="draft" maxlength="1000">${esc(d.text)}</textarea></label>`+
         btn('Copy message','copy','primary')+btn('Back to follow-up','task:'+id));
 }

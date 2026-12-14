@@ -48,3 +48,12 @@ class DoNotContact(Base):
         self.flag(False, 3)
         self.assertEqual(self.state()["leads"][0]["dnc"], 0)
         self.assertEqual(self.campaign("again").status_code, 200)
+
+    def test_draft_warns_for_do_not_contact(self):
+        self.client.post(self.url + "/calls", json=dict(agent=self.agent, lead=self.lead_id, outcome="Callback",
+                         language="English"), headers={"Idempotency-Key": "a"})
+        task = self.state()["tasks"][0]["id"]
+        draft = lambda: self.client.get(self.url + "/tasks/" + task + "/draft").json()
+        self.assertEqual((draft()["whatsapp_opt_in"], draft()["dnc"]), (True, False))
+        self.flag(True, 1)
+        self.assertEqual((draft()["whatsapp_opt_in"], draft()["dnc"]), (False, True))
