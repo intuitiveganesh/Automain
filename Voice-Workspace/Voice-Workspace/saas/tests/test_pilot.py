@@ -64,3 +64,11 @@ class Identity(Base):
         self.assertEqual(self.client.post("/api/login", json=credentials).status_code, 200)
         self.assertEqual(self.client.get("/api/me").json()["spaces"][0]["id"], self.space)
 
+
+
+class Headers(Base):
+    def test_csp_allows_only_inline_data_images(self):
+        policy = self.client.get("/").headers["content-security-policy"]
+        self.assertIn("img-src 'self' data:", policy)  # the stylesheet's select arrow is a data: SVG
+        self.assertIn("script-src 'self';", policy)
+        self.assertIn("object-src 'none'", policy)
