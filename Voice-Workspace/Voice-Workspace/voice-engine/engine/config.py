@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 Keyword = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+Greeting = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 
 
 class Strict(BaseModel):
@@ -62,12 +63,15 @@ class Transfer(Strict):
 
 class Profile(Strict):
     """One agent: the app's agent config as saved (name, provider, model, active, greeting, answer, knowledge,
-    escalation) plus the workspace's language and outcome names, and an optional transfer for inbound calls."""
+    escalation) plus the workspace's language and outcome names, an optional transfer for inbound calls, and
+    optional per-language greetings (engine only: an inbound call opens with those of its first two languages,
+    see language.py)."""
     name: str = ""
     provider: str = "LiveKit"
     model: Literal["Gemini", "OpenAI"] = "Gemini"
     active: bool = True
     greeting: str = Field(min_length=1, max_length=300)
+    greetings: dict[Name, Greeting] = {}
     answer: str = Field(min_length=1, max_length=800)
     knowledge: list[Entry] = Field(default=[], max_length=50)
     escalation: Escalation = Escalation()
@@ -81,6 +85,8 @@ class Profile(Strict):
             raise ValueError("outcomes must include Escalated")
         if unknown := [name for name in self.languages if name not in LANGUAGES]:
             raise ValueError("no speech support for " + ", ".join(unknown))
+        if extra := [name for name in self.greetings if name not in self.languages]:
+            raise ValueError("greetings for languages the profile does not have: " + ", ".join(extra))
         return self
 
 

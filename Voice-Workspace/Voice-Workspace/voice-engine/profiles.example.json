@@ -5,6 +5,9 @@
     "model": "Gemini",
     "active": true,
     "greeting": "Hello, I am the AI assistant at Sample Academy. How can I help?",
+    "greetings": {"English": "Hello, I am the AI assistant at Sample Academy. How can I help?",
+                  "Marathi": "नमस्कार, मी सॅम्पल अकॅडमीची AI सहाय्यक आहे. मी काय मदत करू?",
+                  "Hindi": "नमस्ते, मैं सैंपल अकैडमी की AI सहायक हूँ। मैं क्या मदद करूँ?"},
     "answer": "A member of our team will confirm.",
     "knowledge": [
       {"question": "What are the fees?", "answer": "The course fee is 45000 rupees for the year.",

@@ -163,6 +163,19 @@ class WithApp(EngineBase):
         self.assertEqual(call["lead"], lead)
         self.assertEqual(self.query("SELECT direction FROM live_calls"), [{"direction": "inbound"}])
 
+    def test_the_detected_language_reaches_the_apps_call_record(self):
+        lead = self.lead("l-6", NUMBER)
+        self.media.script = ["मुझे फीस के बारे में बताइए", "अलविदा"]
+        self.engine.inbound("u-in3", NUMBER)
+        self.run_jobs()
+        self.assertEqual(self.replies[0].status_code, 200, self.replies[0].text)
+        call, = self.query("SELECT * FROM calls")
+        lines = [line["text"] for line in json.loads(call["transcript"])]
+        # Hindi is in the workspace's catalog, so the app keeps the suggested outcome instead of escalating.
+        self.assertEqual((call["language"], call["outcome"], call["lead"]), ("Hindi", "Callback", lead))
+        self.assertEqual(lines[-1], agent.FAREWELL["Hindi"])
+        self.assertEqual(self.query("SELECT * FROM call_insights WHERE call=?", call["id"]), [])
+
     def test_the_app_refuses_an_event_signed_with_another_key(self):
         self.engine.settings.__dict__["secret"] = "z" * 32  # frozen dataclass: bypass only in this test
         self.lead("l-5", NUMBER)

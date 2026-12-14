@@ -648,6 +648,22 @@ class Transfers(Base):
                                                                b"Language: English. Reason: Caller said \xe2\x80\x9crefund\xe2\x80\x9d. "
                                                                b"Last question: I want a refund"])
 
+    def test_a_detected_language_carries_into_the_transfer(self):
+        """An inbound caller detected as Hindi hears the connecting line in Hindi, and staff are told Hindi."""
+        profiles = {"assistant@draft": PROFILE_BASE | {"transfer": {k: TRANSFER[k] for k in ("number", "hours")}}}
+        (self.dir / "transfer.json").write_text(json.dumps(profiles))
+        self.engine = self.build(VOICE_ENGINE_PROFILES=str(self.dir / "transfer.json"),
+                                 VOICE_ENGINE_INBOUND_PROFILE="assistant@draft")
+        self.media.script = ["मुझे फीस के बारे में बताइए", "I want a refund"]
+        ident = self.engine.inbound("u-t2", NUMBER)
+        self.run_jobs()
+        data = self.events()[0]["data"]
+        self.assertEqual(data["language"], "Hindi")
+        self.assertTrue(data["transfer"]["connected"])
+        self.assertIn(agent.CONNECTING["Hindi"], self.said({"data": data}))
+        self.assertNotIn(agent.CONNECTING["English"], self.said({"data": data}))
+        self.assertIn(b"Language: Hindi.", self.media.played[ident + "-staff"][0])
+
     def test_summary_is_deterministic_and_has_nothing_the_call_did_not_produce(self):
         transcript = [{"speaker": "agent", "text": "Hello, I am the AI assistant at Sample Academy."},
                       {"speaker": "caller", "text": "My number is +910000012345, what are the fees?"},

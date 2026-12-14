@@ -276,6 +276,17 @@ class Sarvam:
         res.raise_for_status()
         return res.json()["transcript"]
 
+    def detect_language(self, audio):
+        """Unverified: speech-to-text with language_code "unknown" asks Sarvam to identify the language, and the
+        response is assumed to carry it as `language_code` (e.g. hi-IN). Returns (text, language name or None)."""
+        res = self.http.post(self.API + "/speech-to-text", headers=self.headers,
+                             files={"file": ("turn.wav", audio, "audio/wav")},
+                             data={"model": self.stt_model, "language_code": "unknown"})
+        res.raise_for_status()
+        body = res.json()
+        code = body.get("language_code")
+        return body["transcript"], next((name for name, known in LANGUAGES.items() if known == code), None)
+
     def speak(self, text, language):
         res = self.http.post(self.API + "/text-to-speech", headers=self.headers, json={
             "text": text, "target_language_code": LANGUAGES[language], "speaker": self.speaker,

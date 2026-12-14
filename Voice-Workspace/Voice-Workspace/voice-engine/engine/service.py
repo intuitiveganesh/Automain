@@ -193,8 +193,9 @@ class Engine:
                                         lambda: ident in self.ended, clock=self.clock,
                                         max_seconds=self.settings.max_seconds, silence=self.settings.silence_seconds,
                                         brain_answers=self.settings.brain_answers,
-                                        transfer=lambda reason, transcript, say: self.transfer(
-                                            row, channel, reason, transcript, say))
+                                        transfer=lambda reason, transcript, say, language: self.transfer(
+                                            row, channel, reason, transcript, say, language),
+                                        detect=row["direction"] == "inbound")
             finally:
                 channel.close()  # after a bridge the agent leaves; caller and staff stay in the room
         except Exception as error:  # media never connected
@@ -222,7 +223,7 @@ class Engine:
             found = db.execute("SELECT config FROM transfers WHERE call=?", (row["id"],)).fetchone()
         return json.loads(found["config"]) if found else None
 
-    def transfer(self, row, channel, reason, transcript, say):
+    def transfer(self, row, channel, reason, transcript, say, language):
         """On escalation: tell the caller they are being connected, hold, ring the staff number, brief whoever
         answers with agent.summary() (when `announce`) and bridge. None when there is no transfer to try: none
         configured, transfers off, a number outside the allowed prefixes, or outside its hours. Otherwise
@@ -237,7 +238,7 @@ class Engine:
         hour = int(self.clock() + IST) // 3600 % 24
         if not config["hours"]["start"] <= hour < config["hours"]["end"]:
             return None
-        say(agent.CONNECTING.get(row["language"], agent.CONNECTING["English"]))
+        say(agent.CONNECTING.get(language, agent.CONNECTING["English"]))  # the call's language, detected or switched
         room, tried, status = ident + "-staff", {"attempted": True, "connected": False, "since": None}, "error"
         try:
             self.media.create_room(room)
@@ -247,8 +248,8 @@ class Engine:
                 if config["announce"] and ident not in self.ended:
                     staff = self.media.connect(room)
                     try:
-                        staff.play(self.speech.speak(agent.summary(row["language"], reason, transcript,
-                                                                   config.get("caller")), row["language"]))
+                        staff.play(self.speech.speak(agent.summary(language, reason, transcript,
+                                                                   config.get("caller")), language))
                     finally:
                         staff.close()
                 if ident not in self.ended:
@@ -288,14 +289,16 @@ class Engine:
     def finish(self, ident, result):
         row, end = self.store.call(ident), self.clock()
         seconds = max(1, min(86400, math.ceil(end - row["answered"])))
+        language = result.language or row["language"]  # detected or changed during the call
+        reason = "; ".join(filter(None, [result.reason, *result.notes])) or None
         data = {"call_id": ident, "tenant": row["tenant"], "direction": row["direction"], "number": row["number"],
-                "language": row["language"], "outcome": result.outcome, "transcript": fit(result.transcript),
+                "language": language, "outcome": result.outcome, "transcript": fit(result.transcript),
                 "seconds": seconds, "started_at": int(row["answered"]), "intent_id": row["intent"]}
         if tried := result.transfer:  # staff leg seconds, from the staff answer to the end; not billed separately
             data["transfer"] = {"attempted": True, "connected": tried["connected"],
                                 "seconds": min(86400, math.ceil(end - tried["since"])) if tried["since"] else 0}
         self.close(ident, ["live"], "completed", "call.completed", data,
-                   outcome=result.outcome, reason=result.reason, ended=end, seconds=seconds)
+                   outcome=result.outcome, reason=reason, ended=end, seconds=seconds, language=language)
         self.ended.discard(ident)
 
     def fail(self, ident, reason):
