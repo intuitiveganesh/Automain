@@ -1,7 +1,8 @@
 """The call lifecycle and the signed events back to the app (CONTROL_PLANE.md in the app).
 
 queued -> dialing -> live -> completed, or -> failed (no_answer, busy, failed, cancelled). A test or sim intent
-is stored as simulated and never reaches telephony, media, speech or the Brain, and sends no event. Each call
+is stored as simulated and never reaches telephony, media, speech or the Brain, and sends no event (nor a warm
+transfer). Each call
 gets exactly one terminal event, written in the same transaction as its state change and delivered afterwards on
 a background thread (never on the web server's event loop); undelivered events are retried periodically. In fake
 mode events are withheld unless VOICE_ENGINE_FAKE_EVENTS=1.
@@ -15,18 +16,24 @@ import math
 import secrets
 import threading
 import time
+from array import array
 
 import httpx
 from fastapi import HTTPException
 
 from . import agent
 from .config import LANGUAGES
+from .real import wav
 
 log = logging.getLogger("voice-engine")
 RETRY_SECONDS = 300  # how often undelivered events are sent again
 BACKOFF = (1, 2, 4, 8, 16, 32)  # seconds between callback attempts; the same event id every time
 FAILED = {"busy": "busy", "no-answer": "no_answer", "timeout": "no_answer", "cancel": "cancelled"}  # Plivo CallStatus
 BODY_LIMIT = 250_000  # the app refuses events over 256 KB
+IST = 19800  # seconds east of UTC
+# What the caller hears while a staff number rings: two seconds, a soft 0.2 s tone then quiet, as 16 kHz mono WAV.
+HOLD = wav(array("h", (int(1500 * math.sin(2 * math.pi * 440 * i / 16000)) for i in range(3200))).tobytes()
+           + bytes(2 * (32000 - 3200)), 16000)
 
 
 def thread(work):
@@ -80,7 +87,8 @@ class Engine:
             raise HTTPException(422, "A live call needs an E.164 number")
         if intent.to and not intent.to.startswith(s.prefixes):
             raise HTTPException(422, "Number outside the allowed prefixes")
-        digest = hashlib.sha256(json.dumps(intent.model_dump(), sort_keys=True).encode()).hexdigest()
+        request = intent.model_dump(exclude={"transfer"} if intent.transfer is None else set())  # same digest as before
+        digest = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
         ident = "c_" + ("fake_" if s.mode == "fake" else "") + secrets.token_hex(12)
         with self.store.tx() as db:
             db.execute("""INSERT OR IGNORE INTO calls(id,tenant,idem,request,direction,channel,test,number,language,
@@ -93,6 +101,9 @@ class Engine:
         if row["request"] != digest:
             raise HTTPException(409, "Idempotency key already used for a different request")
         new = row["id"] == ident
+        if new and intent.transfer and not dry:  # a test or sim call never transfers, so keeps no staff number
+            with self.store.tx() as db:
+                db.execute("INSERT INTO transfers VALUES(?,?)", (ident, intent.transfer.model_dump_json()))
         log.info("call %s %s", row["id"], "accepted" if new else "repeated")
         if new and not dry:
             self.spawn(lambda: self.dial(ident))
@@ -181,19 +192,97 @@ class Engine:
                 result = agent.converse(profile, row["language"], channel, self.speech, self.brains[profile["model"]],
                                         lambda: ident in self.ended, clock=self.clock,
                                         max_seconds=self.settings.max_seconds, silence=self.settings.silence_seconds,
-                                        brain_answers=self.settings.brain_answers)
+                                        brain_answers=self.settings.brain_answers,
+                                        transfer=lambda reason, transcript, say: self.transfer(
+                                            row, channel, reason, transcript, say))
             finally:
-                channel.close()
+                channel.close()  # after a bridge the agent leaves; caller and staff stay in the room
         except Exception as error:  # media never connected
             log.warning("call %s media failed: %s", ident, type(error).__name__)
             result = agent.Result(reason="Media failed: " + type(error).__name__, ended="error")
+        if result.transfer and result.transfer["connected"]:  # wait for the end, within the call's time limit
+            while ident not in self.ended and self.clock() < row["answered"] + self.settings.max_seconds:
+                self.sleep(1)
         provider = self.store.call(ident)["provider"]
         if ident not in self.ended and provider:
             try:
                 self.telephony.hang_up(provider)
             except Exception as error:
                 log.warning("call %s hang-up failed: %s", ident, type(error).__name__)
+        if result.transfer:
+            self.drop_staff(ident)  # nobody is left on the staff line
         self.finish(ident, result)
+
+    # --- warm transfer -------------------------------------------------------------------------------------------
+    def transfer_config(self, row):
+        """The call's transfer: from the intent for outbound calls, from the profile for inbound ones."""
+        if row["direction"] == "inbound":
+            return self.settings.profiles[row["profile"]]["transfer"]
+        with self.store.tx() as db:
+            found = db.execute("SELECT config FROM transfers WHERE call=?", (row["id"],)).fetchone()
+        return json.loads(found["config"]) if found else None
+
+    def transfer(self, row, channel, reason, transcript, say):
+        """On escalation: tell the caller they are being connected, hold, ring the staff number, brief whoever
+        answers with agent.summary() (when `announce`) and bridge. None when there is no transfer to try: none
+        configured, transfers off, a number outside the allowed prefixes, or outside its hours. Otherwise
+        {attempted, connected, since}; any failure is a transfer that did not connect."""
+        ident, s = row["id"], self.settings
+        config = self.transfer_config(row)
+        if not config or not s.transfers:
+            return None
+        if not config["number"].startswith(s.prefixes):
+            log.warning("call %s transfer skipped: staff number outside the allowed prefixes", ident)
+            return None
+        hour = int(self.clock() + IST) // 3600 % 24
+        if not config["hours"]["start"] <= hour < config["hours"]["end"]:
+            return None
+        say(agent.CONNECTING.get(row["language"], agent.CONNECTING["English"]))
+        room, tried, status = ident + "-staff", {"attempted": True, "connected": False, "since": None}, "error"
+        try:
+            self.media.create_room(room)
+            status = self.ring(ident, channel, config["number"], room)
+            if status == "answered":
+                tried["since"] = self.clock()
+                if config["announce"] and ident not in self.ended:
+                    staff = self.media.connect(room)
+                    try:
+                        staff.play(self.speech.speak(agent.summary(row["language"], reason, transcript,
+                                                                   config.get("caller")), row["language"]))
+                    finally:
+                        staff.close()
+                if ident not in self.ended:
+                    self.telephony.transfer(ident, room, ident)
+                    tried["connected"], status = True, "connected"
+        except Exception as error:
+            log.warning("call %s transfer failed: %s", ident, type(error).__name__)
+        log.info("call %s transfer %s", ident, status)
+        return tried
+
+    def ring(self, ident, channel, number, room):
+        """Ring the staff number on a worker thread while the caller hears hold audio. The dial result."""
+        done = {}
+
+        def dial():
+            try:
+                done["status"] = self.telephony.dial_staff(ident, number, room, self.settings.ring_seconds)
+            except Exception as error:
+                done["error"] = error
+        worker = threading.Thread(target=dial, daemon=True)
+        worker.start()
+        channel.play(HOLD)
+        while worker.is_alive() and ident not in self.ended:
+            channel.play(HOLD)
+        worker.join()
+        if "error" in done:
+            raise done["error"]
+        return done["status"]
+
+    def drop_staff(self, ident):
+        try:
+            self.telephony.drop_staff(ident, ident + "-staff")
+        except Exception as error:
+            log.warning("call %s staff leg not ended: %s", ident, type(error).__name__)
 
     # --- terminal events ---------------------------------------------------------------------------------------
     def finish(self, ident, result):
@@ -202,6 +291,9 @@ class Engine:
         data = {"call_id": ident, "tenant": row["tenant"], "direction": row["direction"], "number": row["number"],
                 "language": row["language"], "outcome": result.outcome, "transcript": fit(result.transcript),
                 "seconds": seconds, "started_at": int(row["answered"]), "intent_id": row["intent"]}
+        if tried := result.transfer:  # staff leg seconds, from the staff answer to the end; not billed separately
+            data["transfer"] = {"attempted": True, "connected": tried["connected"],
+                                "seconds": min(86400, math.ceil(end - tried["since"])) if tried["since"] else 0}
         self.close(ident, ["live"], "completed", "call.completed", data,
                    outcome=result.outcome, reason=result.reason, ended=end, seconds=seconds)
         self.ended.discard(ident)

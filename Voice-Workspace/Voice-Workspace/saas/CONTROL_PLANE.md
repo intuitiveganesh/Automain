@@ -34,9 +34,13 @@ Settings shows "Live calling: On" only when the workspace is bound and the flag 
   "profile": "assistant@draft",
   "language": "English",
   "intent_id": "5f0c1a2b3c4d5e6f7a8b9c0d",
-  "idempotency_key": "voice:{workspace_id}:{campaign_id}:{lead_id}"
+  "idempotency_key": "voice:{workspace_id}:{campaign_id}:{lead_id}",
+  "transfer": {"number": "+910000000777", "hours": {"start": 9, "end": 18}, "announce": true,
+               "caller": {"name": "Sample Lead", "reference": "l-1"}}
 }
 ```
+
+- `transfer` is optional and sent only when the campaign's agent has a staff number (see [Warm transfer](#warm-transfer)).
 
 - One intent per eligible lead. A campaign run sends up to ten intents, one after another.
 - `idempotency_key` is stable per campaign and lead. The Control Plane must return the original call for a repeated key and never dial twice.
@@ -103,6 +107,7 @@ The app rejects a body over 256 KB with 413. A bad or stale signature gets 401, 
 | `seconds` | Connected seconds, 1–86400. This is what gets billed. |
 | `started_at` | Unix seconds |
 | `intent_id` | Optional. Required for campaign calls: the `intent_id` from the intent. |
+| `transfer` | Optional, only when a warm transfer was tried: `{"attempted": bool, "connected": bool, "seconds": 0–86400}`. `seconds` is the staff leg's connected time. `connected: true` needs `attempted: true` (422 otherwise). |
 
 There are no other fields, including at the top level. In particular the payload cannot name a workspace: the workspace is always `VOICE_CP_SPACE`.
 
@@ -121,6 +126,7 @@ There are no other fields, including at the top level. In particular the payload
 3. **Records it like a practice call.** It uses the same function as practice calls: the call with the agent snapshot, a follow-up task for the workspace owner, the queued actions under the message rules and consent, the insight, and the audit entry `live.completed`.
 4. **Bills the connected seconds.** If the balance is short, the call is still recorded, the available seconds are debited, and `billing.shortfall` is audited with target `{call_id}/{missing_seconds}`. *This is a pilot accounting rule; confirm it with the business owner.*
 5. **Closes the campaign row.** A campaign completion marks its audience row `done`. When no rows are queued or dialing, a running campaign becomes `done`.
+6. **Records a warm transfer.** A `transfer` is stored with the call (`live_transfers`) and shown in call detail. When it connected, the follow-up task is "Note the outcome of the transferred call", due in an hour, instead of the outcome's own (Human handoff for `Escalated`); otherwise the task is unchanged. Only the call's `seconds` (the caller leg) is billed; the staff leg's seconds are recorded, not billed.
 
 n8n deliveries for live calls carry `"practice": false`.
 
@@ -151,6 +157,18 @@ No other fields. The app marks the audience row `unreached` with the reason, rec
 When a campaign runs and when the workspace snapshot loads, rows still `dialing` more than `VOICE_CP_DIAL_TIMEOUT` seconds after their last update become `unreached` with reason `timeout`. A row the Control Plane never accepted (no remote call id) stops holding balance at once. A row it did accept may still be a live call, so it keeps holding its minute until its `call.completed` or `call.failed` arrives, or until `VOICE_CP_HOLD_MAX` seconds (default 7200, at least 300) have passed since it timed out with no result. A later `call.failed` replaces `timeout` with the real reason.
 
 A `call.completed` that arrives for an `unreached` row (timed out or failed) is still recorded and billed, because the call happened, and the row becomes `done`.
+
+## Warm transfer
+
+Off unless an owner sets a staff number on an agent (`PUT /api/spaces/{space}/agents/{agent}` with `transfer: {"number": E.164, "hours": {"start", "end"} or null, "announce": bool}`; omitted keeps the saved transfer, `null` removes it, and an omitted `number` keeps the saved number). The full number is kept in `agent_transfers`, apart from the agent's config, so call snapshots never hold it; the workspace snapshot shows it masked like lead phones.
+
+**Outbound.** A campaign intent carries `transfer` with exactly what the engine needs: `number`, `hours` (the agent's own, else the workspace's calling hours, so the engine never needs the workspace's settings), `announce`, and `caller` (`name` and `reference` of the lead, for the staff member's summary). Nothing else about the lead is sent. No transaction is open while it is posted, as for every intent.
+
+**Inbound.** The app sends no intent for inbound calls: the engine takes the transfer from its profiles file (`transfer` in the inbound profile, hours required there), copied by hand like the rest of the profile.
+
+**On the Control Plane side** (the voice engine): only on escalation by the approved-answer rules, only inside the hours, only for a number inside the engine's destination prefix allowlist, and never for `test` or `sim` intents. The caller hears "Connecting you to a member of our team. Please stay on the line." and hold audio while the staff number rings (25 s by default); the staff member hears a deterministic summary (caller name and reference if sent, language, escalation reason, the caller's last words; nothing generated by AI and nothing the caller did not say or the app did not send), then the two are bridged. On no answer, busy, decline or any error the caller hears the usual call-back line ("A member of our team will call you back soon.") and the call is reported as today. Either way the outcome is `Escalated` and the event carries `transfer`.
+
+**Deploy order.** An app without this field refuses a `call.completed` that has `transfer` (422), so deploy the app before an engine that can transfer.
 
 ## Not covered yet
 

@@ -40,9 +40,29 @@ class Escalation(Strict):
     on_unanswered: bool = False
 
 
+class Hours(Strict):
+    """A daily window in IST, start hour inclusive, end hour exclusive."""
+    start: int = Field(ge=0, le=23)
+    end: int = Field(ge=1, le=24)
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if self.start >= self.end:
+            raise ValueError("hours must start before they end")
+        return self
+
+
+class Transfer(Strict):
+    """Warm transfer on escalation: the staff number (E.164, inside VOICE_ENGINE_ALLOWED_PREFIXES when used), the
+    IST hours it is staffed, and whether the staff member hears a spoken summary before the bridge."""
+    number: Annotated[str, StringConstraints(pattern=r"^\+[1-9][0-9]{7,14}$")]
+    hours: Hours
+    announce: bool = True
+
+
 class Profile(Strict):
     """One agent: the app's agent config as saved (name, provider, model, active, greeting, answer, knowledge,
-    escalation) plus the workspace's language and outcome names."""
+    escalation) plus the workspace's language and outcome names, and an optional transfer for inbound calls."""
     name: str = ""
     provider: str = "LiveKit"
     model: Literal["Gemini", "OpenAI"] = "Gemini"
@@ -53,6 +73,7 @@ class Profile(Strict):
     escalation: Escalation = Escalation()
     languages: list[Name] = Field(min_length=1)
     outcomes: list[Name] = Field(min_length=1)
+    transfer: Transfer | None = None
 
     @model_validator(mode="after")
     def known(self):
@@ -85,6 +106,8 @@ class Settings:
     inbound_profile: str | None
     max_seconds: int
     silence_seconds: int
+    transfers: bool  # warm transfers can be placed: always in fake mode, with LIVEKIT_SIP_TRUNK_ID in live mode
+    ring_seconds: int  # how long a staff number rings before the caller is promised a call back
     env: dict  # vendor settings, read only by the live adapters
 
 
@@ -157,4 +180,6 @@ def load(env=None):
                     profiles=profiles, inbound_profile=inbound,
                     max_seconds=number(env, "VOICE_ENGINE_MAX_SECONDS", 600, 30, 3600),
                     silence_seconds=number(env, "VOICE_ENGINE_SILENCE_SECONDS", 10, 2, 60),
+                    transfers=mode == "fake" or bool(env.get("LIVEKIT_SIP_TRUNK_ID")),
+                    ring_seconds=number(env, "VOICE_ENGINE_TRANSFER_RING_SECONDS", 25, 5, 60),
                     env={k: v for k, v in env.items() if k.split("_")[0] in ("PLIVO", "LIVEKIT", "SARVAM", "GEMINI", "OPENAI")})

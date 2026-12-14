@@ -23,6 +23,18 @@ E164 = r"\+[1-9][0-9]{7,14}"
 LIMIT = 16384  # bytes; intents and Plivo webhooks are small
 
 
+class Caller(BaseModel):
+    """Who the app is calling, for the summary a staff member hears before a warm transfer."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: Annotated[str, StringConstraints(max_length=100)] = ""
+    reference: Annotated[str, StringConstraints(max_length=100)] = ""
+
+
+class Transfer(config.Transfer):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    caller: Caller | None = None
+
+
 class Intent(BaseModel):
     """The app's call intent, exactly the fields saas/live.py and saas/connectors.py send."""
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -37,6 +49,7 @@ class Intent(BaseModel):
     language: Annotated[str, StringConstraints(min_length=1, max_length=40)] | None = None
     intent_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{24}$")] | None = None
     idempotency_key: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9:_.@-]{1,200}$")]
+    transfer: Transfer | None = None  # optional warm transfer on escalation (outbound calls)
 
 
 def xml(*verbs):

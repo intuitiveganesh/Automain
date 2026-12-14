@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import Field, StringConstraints, ValidationError
+from pydantic import Field, StringConstraints, ValidationError, model_validator
 
 import billing
 import business
@@ -25,6 +25,8 @@ from core import PREFIX, Input, audit, do_not_contact, member, now, once, one, p
 
 router = APIRouter()
 ACTOR = "control-plane"
+# The follow-up when a live call was handed to staff in person: lighter than the outcome's Human handoff.
+TRANSFERRED = "Note the outcome of the transferred call"
 MINUTE = 60  # each call in flight needs at least this much balance before another intent is sent
 WINDOW = 300  # seconds of clock difference accepted on a signed event
 REMOTE = r"c_[a-zA-Z0-9_-]{1,96}"
@@ -38,6 +40,19 @@ class Line(Input):
     text: Annotated[str, StringConstraints(max_length=2000)]
 
 
+class Transferred(Input):
+    """What a warm transfer did. `seconds` is the staff leg; the caller leg's `seconds` stays the billed time."""
+    attempted: bool
+    connected: bool
+    seconds: int = Field(ge=0, le=86400)
+
+    @model_validator(mode="after")
+    def consistent(self):
+        if self.connected and not self.attempted:
+            raise ValueError("a transfer that connected was attempted")
+        return self
+
+
 class Completed(Input):
     call_id: Annotated[str, StringConstraints(pattern="^"+REMOTE+"$")]
     tenant: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
@@ -49,6 +64,7 @@ class Completed(Input):
     seconds: int = Field(ge=1, le=86400)
     started_at: int = Field(ge=1, le=4102444800)
     intent_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{24}$")] | None = None
+    transfer: Transferred | None = None
 
 
 class Failed(Input):
@@ -165,11 +181,17 @@ def completed(db, space, tenant, data):
     name = "Escalated" if reasons else data.outcome
     ident = uid()
     owner = one(db, "SELECT user FROM team WHERE space=? AND role='owner' ORDER BY rowid LIMIT 1", space)["user"]
+    outcome = solution["outcomes"][name]
+    if data.transfer and data.transfer.connected:  # staff already spoke to the caller: no Human handoff
+        outcome = dict(outcome, next=TRANSFERRED, due=3600)
     business.record_call(db, space, ACTOR, owner, ident, agent, contact, intent and intent["campaign"],
-                         data.language, name, solution["outcomes"][name], [line.model_dump() for line in data.transcript],
+                         data.language, name, outcome, [line.model_dump() for line in data.transcript],
                          data.seconds, (None, "; ".join(reasons)) if reasons else None, "live.completed")
     db.execute("INSERT INTO live_calls VALUES(?,?,?,?,?,?)",
                (space, ident, tenant, data.call_id, data.direction, data.started_at))
+    if data.transfer:  # recorded, not billed: only the caller leg's seconds are debited below
+        db.execute("INSERT INTO live_transfers VALUES(?,?,?,?,?)", (space, ident, data.transfer.attempted,
+                   data.transfer.connected, data.transfer.seconds))
     # Pilot accounting rule: the call happened, so record it and debit what is there; audit the rest.
     missing = billing.debit(db, space, ident, data.seconds, partial=True)
     if missing:
@@ -287,6 +309,17 @@ def prepare(db, space, campaign):
     return intents
 
 
+def transfer(db, space, agent):
+    """The agent's warm transfer for an intent, only the fields the engine needs, or None. Without hours of its
+    own it uses the workspace's calling hours, as campaign calls do."""
+    row = db.execute("SELECT * FROM agent_transfers WHERE space=? AND agent=?", (space, agent)).fetchone()
+    if not row:
+        return None
+    hours = ({"start": row["hours_start"], "end": row["hours_end"]} if row["hours_start"] is not None
+             else solutions.hours_override() or solutions.resolve(db, space)["calling_hours"])
+    return {"number": row["number"], "hours": hours, "announce": bool(row["announce"])}
+
+
 def stop_reason(db, space, campaign, item):
     """Why this intent must not be dialled now, or None. Run just before each call: the batch can take a while."""
     if db.execute("SELECT 1 FROM holds WHERE space=?", (space,)).fetchone() or one(db, "SELECT paused FROM spaces WHERE id=?", space)["paused"]:
@@ -326,13 +359,19 @@ def send(space, campaign, intents):
         return
     url, secret, tenant, profile = connectors.cp_settings(space)
     with tx(False) as db:
-        language = record(db, "campaigns", space, campaign)["language"]
+        row = record(db, "campaigns", space, campaign)
+        language, handover = row["language"], transfer(db, space, row["agent"])
+        # The staff member's summary names the lead; nothing else about them is sent.
+        callers = {item["lead"]: {k: record(db, "leads", space, item["lead"])[k] for k in ("name", "reference")}
+                   for item in intents} if handover else {}
     for item in intents:
         if reason := recheck(space, campaign, item):
             continue
         body = {"tenant": tenant, "direction": "outbound", "channel": "pstn", "to": item["to"], "test": False,
                 "owner_approved": True, "reason": "campaign", "profile": profile, "language": language,
                 "intent_id": item["intent"], "idempotency_key": f"voice:{space}:{campaign}:{item['lead']}"}
+        if handover:
+            body["transfer"] = handover | {"caller": callers[item["lead"]]}
         try:
             res = httpx.post(url+"/v1/calls", json=body, headers={"Authorization": "Bearer "+secret},
                              timeout=8, follow_redirects=False, trust_env=False)

@@ -35,6 +35,15 @@ class Escalation(Input):
     on_unanswered: bool = False
 
 
+class Transfer(Input):
+    """Warm transfer for live calls on escalation. Kept apart from the agent's config, so call snapshots never
+    hold the staff number, and shown masked like lead phones."""
+    # E.164 staff number. Omitted keeps the saved one; only the live adapter reads it in full.
+    number: Annotated[str, StringConstraints(pattern=r"^\+[1-9][0-9]{7,14}$")] | None = None
+    hours: solutions.Hours | None = None  # IST; none means the workspace's calling hours
+    announce: bool = True  # the staff member hears a short summary before the caller joins
+
+
 class Agent(Input):
     name: Text
     provider: Literal["LiveKit", "Bolna", "OmniDimension"]
@@ -44,6 +53,7 @@ class Agent(Input):
     answer: str = Field(min_length=1, max_length=800)
     knowledge: list[Entry] = Field(default=[], max_length=50)
     escalation: Escalation = Escalation()
+    transfer: Transfer | None = None  # omitted leaves it unchanged, null removes it
     version: int = 0
 
 
@@ -97,8 +107,12 @@ def snapshot(request: Request, space: str):
         ws["actions"] = json.loads(ws["actions"])
         ws["held"] = bool(db.execute("SELECT 1 FROM holds WHERE space=?", (space,)).fetchone())
         agents = rows(db, "SELECT * FROM agents WHERE space=? ORDER BY rowid DESC", space)
+        transfers = {r["agent"]: r for r in rows(db, "SELECT * FROM agent_transfers WHERE space=?", space)}
         for agent in agents:
             agent.update(json.loads(agent.pop("config")))
+            agent["transfer"] = (r := transfers.get(agent["id"])) and {
+                "number": masked(r["number"]), "announce": bool(r["announce"]),
+                "hours": None if r["hours_start"] is None else {"start": r["hours_start"], "end": r["hours_end"]}}
         data = {
             "workspace": ws, "agents": agents, "role": user["role"], "solution": solutions.resolve(db, space),
             "members": rows(db, "SELECT id,name,role FROM team JOIN users ON team.user=users.id WHERE space=?", space),
@@ -154,7 +168,7 @@ def agent(request: Request, space: str, data: Agent, ident: str = ""):
         user = member(db, request, space, True)
         for entry in data.knowledge:
             entry.id = entry.id or uid()
-        config = data.model_dump_json(exclude={"version"})
+        config = data.model_dump_json(exclude={"version", "transfer"})
         if ident:
             changed = db.execute("""UPDATE agents SET config=?,version=version+1
                                  WHERE space=? AND id=? AND version=?""", (config, space, ident, data.version))
@@ -162,8 +176,25 @@ def agent(request: Request, space: str, data: Agent, ident: str = ""):
         else:
             ident = uid()
             db.execute("INSERT INTO agents VALUES(?,?,1,?)", (space, ident, config))
+        if "transfer" in data.model_fields_set:
+            save_transfer(db, space, user["id"], ident, data.transfer)
         audit(db, space, user["id"], "agent.saved", ident)
         return {"id": ident}
+
+
+def save_transfer(db, space, actor, agent, data):
+    """Set or change the agent's warm transfer, or remove it when `data` is None."""
+    if data is None:
+        if db.execute("DELETE FROM agent_transfers WHERE space=? AND agent=?", (space, agent)).rowcount:
+            audit(db, space, actor, "agent.transfer_cleared", agent)
+        return
+    saved = db.execute("SELECT number FROM agent_transfers WHERE space=? AND agent=?", (space, agent)).fetchone()
+    number = data.number or (saved and saved["number"])
+    require(number, "Add the staff number for transfers", 422)
+    db.execute("INSERT OR REPLACE INTO agent_transfers VALUES(?,?,?,?,?,?,?)",
+               (space, agent, number, data.hours and data.hours.start, data.hours and data.hours.end,
+                data.announce, now()))
+    audit(db, space, actor, "agent.transfer_set", agent)
 
 
 @router.post(PREFIX+"/leads")
@@ -234,8 +265,9 @@ def task(request: Request, space: str, ident: str, data: Task):
         return {"id": ident}
 
 
-# What the agent says when it hands the caller to a person. There is no live transfer yet, so it promises a
-# call back, not a connection. Keep in step with voice-engine/engine/agent.py. Other languages fall back to English.
+# What the agent says when it hands the caller to a person without a live transfer (practice calls never
+# transfer; the voice engine says it when no transfer is tried or none connects). Keep in step with
+# voice-engine/engine/agent.py. Other languages fall back to English.
 HANDOFF = {"English": "A member of our team will call you back soon.",
            "Hindi": "हमारी टीम का एक सदस्य जल्द ही आपको वापस कॉल करेगा।",
            "Marathi": "आमच्या टीममधील एक सदस्य लवकरच तुम्हाला परत कॉल करेल."}
@@ -311,6 +343,8 @@ def call_detail(request: Request, space: str, ident: str):
         result["insight"] = insight[0] if insight else None
         real = rows(db, "SELECT direction,started FROM live_calls WHERE space=? AND call_id=?", space, ident)
         result["live"] = real[0] if real else None
+        moved = rows(db, "SELECT attempted,connected,seconds FROM live_transfers WHERE space=? AND call_id=?", space, ident)
+        result["transfer"] = moved[0] if moved else None
         for k in ("snapshot", "transcript"):
             result[k] = json.loads(result[k])
         return result

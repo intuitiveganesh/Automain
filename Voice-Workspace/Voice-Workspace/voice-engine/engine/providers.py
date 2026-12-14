@@ -14,6 +14,16 @@ class Telephony(Protocol):
         """The request's nonce if a webhook POST to `url` with form `params` carries the provider's valid
         signature, else None. The caller rejects a nonce it has seen before."""
 
+    def dial_staff(self, call_id: str, to: str, room: str, ring_timeout: int) -> str:
+        """Ring a staff number for a warm transfer; once answered, that leg is in media room `room`. Blocks until
+        it is answered or not: 'answered', or why not: 'busy', 'no-answer', 'declined' or 'failed'."""
+
+    def transfer(self, call_id: str, room: str, to_room: str) -> None:
+        """The bridge: move the answered staff leg from `room` into the caller's room `to_room`."""
+
+    def drop_staff(self, call_id: str, room: str) -> None:
+        """End the staff leg wherever it is, if there is one. Safe to call when there is none."""
+
 
 class Channel(Protocol):
     def listen(self, timeout: float) -> bytes | None:
@@ -46,10 +56,12 @@ class Brain(Protocol):
 
 class FakeTelephony:
     """Answers every call unless `results` gives another Plivo CallStatus (busy, no-answer, failed, cancel) for
-    the number. Never dials. Takes no webhooks: it tells the engine directly."""
+    the number, and every staff number unless `results` gives a dial_staff result. Never dials. Takes no webhooks:
+    it tells the engine directly. A bridged call ends at once, as if caller and staff spoke and hung up."""
 
     def __init__(self, results=None):
         self.results, self.placed, self.hung, self.engine = results or {}, [], [], None
+        self.staff, self.bridged, self.dropped = [], [], []
 
     def place_call(self, call_id, to, answer_url, hangup_url, time_limit):
         self.placed.append(call_id)
@@ -65,6 +77,17 @@ class FakeTelephony:
 
     def verify(self, url, headers, params):
         return None
+
+    def dial_staff(self, call_id, to, room, ring_timeout):
+        self.staff.append((call_id, to, room, ring_timeout))
+        return self.results.get(to, "answered")
+
+    def transfer(self, call_id, room, to_room):
+        self.bridged.append((call_id, room, to_room))
+        self.engine.hung_up(call_id, "completed")
+
+    def drop_staff(self, call_id, room):
+        self.dropped.append(call_id)
 
 
 class FakeChannel:
