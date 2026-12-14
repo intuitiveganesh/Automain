@@ -140,7 +140,7 @@ Use only a dedicated sandbox. The CLI requires `VOICE_CP_SPACE` equal to the loc
 
 #### Live calls (pilot, off by default)
 
-`VOICE_LIVE_CALLS=1` plus the same `VOICE_CP_*` binding switches that one workspace to live calls. Campaign runs post a real outbound intent per eligible lead instead of simulating. Each lead needs opt-in, no do-not-contact flag, a phone number, calling hours and a minute of balance. Signed `call.completed` events at `/api/control-plane/events` record real calls through the same path as practice calls and debit the connected seconds. Payloads, signing and idempotency are in [CONTROL_PLANE.md](CONTROL_PLANE.md), a proposed contract to confirm with the Control Plane owners before live use.
+`VOICE_LIVE_CALLS=1` plus the same `VOICE_CP_*` binding switches that one workspace to live calls. Campaign runs post a real outbound intent per eligible lead instead of simulating. Each lead needs opt-in, no do-not-contact flag, a phone number, calling hours and a minute of balance. Signed `call.completed` events at `/api/control-plane/events` record real calls through the same path as practice calls and debit the connected seconds. Signed `call.failed` events, and a dial timeout (`VOICE_CP_DIAL_TIMEOUT`, default 1800 s), mark unanswered calls unreached without recording or billing anything. Payloads, signing and idempotency are in [CONTROL_PLANE.md](CONTROL_PLANE.md), a proposed contract to confirm with the Control Plane owners before live use.
 
 ### n8n staging receiver
 

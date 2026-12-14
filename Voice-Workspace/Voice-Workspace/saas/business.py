@@ -85,6 +85,10 @@ class Campaign(Input):
 
 @router.get(PREFIX)
 def snapshot(request: Request, space: str):
+    if live.enabled(space):
+        with tx() as db:  # rows dialing past the timeout stop holding balance before it is shown
+            member(db, request, space)
+            live.expire(db, space)
     with tx(False) as db:
         user = member(db, request, space)
         owner = user["role"] == "owner"
@@ -113,6 +117,7 @@ def snapshot(request: Request, space: str):
                 campaigns=rows(db, """SELECT c.*,count(*) total,sum(a.state='queued') pending,
                                sum(a.state='done') done,sum(a.state='excluded') excluded,
                                sum(a.state='dialing') dialing,sum(a.state='review') review,
+                               sum(a.state='unreached') unreached,
                                (SELECT count(*) FROM live_audience x WHERE x.space=c.space AND x.campaign=c.id
                                 AND x.reason='no_phone') no_phone FROM campaigns c
                                JOIN audience a ON c.id=a.campaign AND c.space=a.space WHERE c.space=?

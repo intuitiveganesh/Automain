@@ -28,6 +28,8 @@ ACTOR = "control-plane"
 MINUTE = 60  # each call in flight needs at least this much balance before another intent is sent
 WINDOW = 300  # seconds of clock difference accepted on a signed event
 REMOTE = r"c_[a-zA-Z0-9_-]{1,96}"
+# Audience rows a completion may still close: in flight, unclear after dispatch, or unreached.
+OPEN_TO_COMPLETION = ("dialing", "review", "unreached")
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 
 
@@ -49,6 +51,14 @@ class Completed(Input):
     intent_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{24}$")] | None = None
 
 
+class Failed(Input):
+    """An outbound campaign call that never connected. Nothing is recorded or billed."""
+    call_id: Annotated[str, StringConstraints(pattern="^"+REMOTE+"$")]
+    tenant: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
+    intent_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{24}$")]
+    reason: Literal["no_answer", "busy", "failed", "cancelled"]
+
+
 class Event(Input):
     id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,100}$")]
     version: Literal[1]
@@ -56,11 +66,21 @@ class Event(Input):
     data: dict
 
 
+def dial_timeout():
+    """Seconds a row may stay dialing with no event before it counts as unreached. Default 1800, at least 300 so
+    a full batch of intents (ten 8-second requests) is always posted before any of its rows can time out."""
+    value = os.getenv("VOICE_CP_DIAL_TIMEOUT", "1800")
+    if not re.fullmatch(r"[0-9]{1,6}", value) or int(value) < 300:
+        raise ValueError("VOICE_CP_DIAL_TIMEOUT must be whole seconds, at least 300")
+    return int(value)
+
+
 def enabled(space):
     if os.getenv("VOICE_LIVE_CALLS") != "1":
         return False
     try:
         connectors.cp_settings(space)
+        dial_timeout()
     except (KeyError, ValueError):
         return False
     return True
@@ -82,7 +102,8 @@ async def events(request: Request):
     require(hmac.compare_digest(expected.encode(), signature.encode()), "Invalid signature", 401)
     try:
         event = Event.model_validate_json(bytes(raw))
-        data = Completed.model_validate(event.data) if event.type == "call.completed" else None
+        kind = {"call.completed": Completed, "call.failed": Failed}.get(event.type)
+        data = kind.model_validate(event.data) if kind else None
     except ValidationError:
         raise HTTPException(422, "Malformed event") from None
     require(data is None or data.tenant == tenant, "Tenant does not match this workspace", 403)
@@ -93,7 +114,8 @@ async def events(request: Request):
         db.execute("INSERT INTO cp_events VALUES(?,?,?,?)", (event.id, space, event.type, now()))
         if data is None:
             return {"received": event.id, "ignored": True}
-        return {"received": event.id, **completed(db, space, tenant, data)}
+        handler = completed if kind is Completed else unreached
+        return {"received": event.id, **handler(db, space, tenant, data)}
 
 
 def completed(db, space, tenant, data):
@@ -106,7 +128,8 @@ def completed(db, space, tenant, data):
         found = rows(db, "SELECT * FROM live_audience WHERE space=? AND intent=?", space, data.intent_id)
         require(found and data.direction == "outbound", "Unknown campaign intent", 422)
         intent = found[0]
-        require(intent["state"] in ("dialing", "review") and intent["remote"] in (None, data.call_id),
+        # A late completion for an unreached row still counts: the call happened.
+        require(intent["state"] in OPEN_TO_COMPLETION and intent["remote"] in (None, data.call_id),
                 "Intent already has a call", 409)
         contact = record(db, "leads", space, intent["lead"])
         agent = record(db, "agents", space, record(db, "campaigns", space, intent["campaign"])["agent"])
@@ -135,11 +158,46 @@ def completed(db, space, tenant, data):
                    (data.call_id, now(), space, intent["intent"]))
         db.execute("UPDATE audience SET state='done' WHERE space=? AND campaign=? AND lead=?",
                    (space, intent["campaign"], intent["lead"]))
-        if not still_open(db, space, intent["campaign"]):
-            if db.execute("UPDATE campaigns SET status='done' WHERE space=? AND id=? AND status='running'",
-                          (space, intent["campaign"])).rowcount:
-                audit(db, space, ACTOR, "campaign.done", intent["campaign"])
+        close(db, space, intent["campaign"])
     return {"call": ident}
+
+
+def unreached(db, space, tenant, data):
+    """A campaign call that did not connect: mark its row unreached with the reason. No call, no debit."""
+    found = rows(db, "SELECT * FROM live_audience WHERE space=? AND intent=?", space, data.intent_id)
+    require(found, "Unknown campaign intent", 422)
+    intent = found[0]
+    require(intent["remote"] in (None, data.call_id), "Intent already has a call", 409)
+    if intent["state"] == "unreached" and intent["reason"] != "timeout":
+        return {"intent": data.intent_id, "reason": intent["reason"], "duplicate": True}
+    # A row that timed out locally takes the Control Plane's real reason when it arrives.
+    require(intent["state"] in OPEN_TO_COMPLETION, "Intent already settled", 409)
+    mark_unreached(db, space, intent, data.reason, data.call_id)
+    return {"intent": data.intent_id, "reason": data.reason}
+
+
+def mark_unreached(db, space, intent, reason, remote=None):
+    db.execute("UPDATE live_audience SET state='unreached',reason=?,remote=coalesce(?,remote),updated=? "
+               "WHERE space=? AND intent=?", (reason, remote, now(), space, intent["intent"]))
+    db.execute("UPDATE audience SET state='unreached' WHERE space=? AND campaign=? AND lead=?",
+               (space, intent["campaign"], intent["lead"]))
+    audit(db, space, ACTOR, "cp.intent_unreached", intent["intent"] + "/" + reason)
+    close(db, space, intent["campaign"])
+
+
+def expire(db, space):
+    """Rows dialing longer than the dial timeout with no event become unreached (timeout) and stop holding
+    balance. Run when a campaign runs and when the snapshot loads."""
+    for intent in rows(db, "SELECT * FROM live_audience WHERE space=? AND state='dialing' AND updated<=?",
+                       space, now() - dial_timeout()):
+        mark_unreached(db, space, intent, "timeout")
+
+
+def close(db, space, campaign):
+    """A running campaign with nothing queued or dialing is done."""
+    if not still_open(db, space, campaign) and db.execute(
+            "UPDATE campaigns SET status='done' WHERE space=? AND id=? AND status='running'", (space, campaign)).rowcount:
+        audit(db, space, ACTOR, "campaign.done", campaign)
 
 
 def caller(db, space, data):
@@ -174,6 +232,7 @@ def still_open(db, space, campaign):
 def prepare(db, space, campaign):
     """Inside the campaign run's transaction: pick up to ten queued leads, exclude the ineligible with a reason and
     mark the rest dialing. Returns the intents to send once the transaction has committed."""
+    expire(db, space)  # timed-out rows stop holding balance before this batch is funded
     ws = one(db, "SELECT * FROM spaces WHERE id=?", space)
     require(not ws["paused"] and not db.execute("SELECT 1 FROM holds WHERE space=?", (space,)).fetchone(),
             "Workspace paused", 409)

@@ -352,7 +352,7 @@ function campaigns(){
     return head('Campaigns','Practice outbound calling with consent checks.',btn('New campaign','campaign','primary',11))+
         card(`<div class="line">${tile(3,'green')}<div><h2>${t.leads.filter(l=>l.voice&&!l.dnc).length} eligible contacts</h2><p class="sub">Only leads with voice opt-in and no do-not-contact request can be included.</p></div></div>`)+
         `<div class="two sp">${t.campaigns.map(c=>card(`<div class="row"><h2>${esc(c.name)}</h2>${badge(c.status)}</div>
-            <p class="sub">${esc(c.language)} · ${c.total} contacts</p><div class="feature sp">${c.done} complete · ${c.excluded} excluded · ${c.pending} remaining${c.dialing?' · '+c.dialing+' dialing':''}${c.no_phone?' · '+c.no_phone+' excluded without phone':''}${c.review?' · '+c.review+' to review':''}</div>
+            <p class="sub">${esc(c.language)} · ${c.total} contacts</p><div class="feature sp">${c.done} complete · ${c.excluded} excluded · ${c.pending} remaining${c.dialing?' · '+c.dialing+' dialing':''}${c.no_phone?' · '+c.no_phone+' excluded without phone':''}${c.unreached?' · '+c.unreached+' not reached':''}${c.review?' · '+c.review+' to review':''}</div>
             <div class="actions sp">${['cancelled','done'].includes(c.status)?'':btn((t.live_calls?'Call ':'Run ')+Math.min(c.pending,10)+(t.live_calls?'':' tests'),'batch:'+c.id+':run','primary')+
                 (c.status==='running'?btn('Pause','batch:'+c.id+':pause'):'')+btn('Cancel','batch:'+c.id+':cancel','link')}
             ${btn('Results','results:'+c.id,'link')}</div>`)).join('')||empty('Create a draft to review your audience.')}</div>`;
