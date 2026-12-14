@@ -14,9 +14,9 @@ from dataclasses import dataclass, field
 from . import knowledge
 
 # What the agent says when it hands the caller to a person: identical to the app's business.HANDOFF.
-HANDOFF = {"English": "Let me connect you with a member of our team.",
-           "Hindi": "मैं आपको हमारी टीम के एक सदस्य से जोड़ रहा हूँ।",
-           "Marathi": "मी तुम्हाला आमच्या टीममधील एका सदस्याशी जोडत आहे."}
+HANDOFF = {"English": "A member of our team will call you back soon.",
+           "Hindi": "हमारी टीम का एक सदस्य जल्द ही आपको वापस कॉल करेगा।",
+           "Marathi": "आमच्या टीममधील एक सदस्य लवकरच तुम्हाला परत कॉल करेल."}
 FAREWELL = {"English": "Thank you for calling. Goodbye.",
             "Hindi": "कॉल करने के लिए धन्यवाद। नमस्ते।",
             "Marathi": "फोन केल्याबद्दल धन्यवाद. नमस्कार."}

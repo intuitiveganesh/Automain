@@ -167,7 +167,7 @@ class Calls(Base):
                                 "outcomes": sol["outcomes"], "version": sol["version"]})
             d = self.detail(self.call(key, question="complaint", language=language)["id"])
             replies[language] = d["transcript"][2]
-        self.assertEqual(replies["Hindi"], "मैं आपको हमारी टीम के एक सदस्य से जोड़ रहा हूँ।")
-        self.assertEqual(replies["Marathi"], "मी तुम्हाला आमच्या टीममधील एका सदस्याशी जोडत आहे.")
-        self.assertEqual(replies["English"], "Let me connect you with a member of our team.")
+        self.assertEqual(replies["Hindi"], "हमारी टीम का एक सदस्य जल्द ही आपको वापस कॉल करेगा।")
+        self.assertEqual(replies["Marathi"], "आमच्या टीममधील एक सदस्य लवकरच तुम्हाला परत कॉल करेल.")
+        self.assertEqual(replies["English"], "A member of our team will call you back soon.")
         self.assertEqual(replies["Tamil"], replies["English"])  # languages without a line fall back to English

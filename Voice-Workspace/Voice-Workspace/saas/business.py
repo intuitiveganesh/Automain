@@ -234,10 +234,11 @@ def task(request: Request, space: str, ident: str, data: Task):
         return {"id": ident}
 
 
-# What the agent says when it hands the caller to a person. Other languages fall back to English.
-HANDOFF = {"English": "Let me connect you with a member of our team.",
-           "Hindi": "मैं आपको हमारी टीम के एक सदस्य से जोड़ रहा हूँ।",
-           "Marathi": "मी तुम्हाला आमच्या टीममधील एका सदस्याशी जोडत आहे."}
+# What the agent says when it hands the caller to a person. There is no live transfer yet, so it promises a
+# call back, not a connection. Keep in step with voice-engine/engine/agent.py. Other languages fall back to English.
+HANDOFF = {"English": "A member of our team will call you back soon.",
+           "Hindi": "हमारी टीम का एक सदस्य जल्द ही आपको वापस कॉल करेगा।",
+           "Marathi": "आमच्या टीममधील एक सदस्य लवकरच तुम्हाला परत कॉल करेल."}
 
 
 def simulate(db, space, actor, data, campaign=None):
