@@ -62,6 +62,10 @@ An owner picks an industry when creating a workspace and can later edit its lang
 
 Each agent holds up to 50 approved answers (question, answer, keywords) and escalation rules (keywords, and whether to escalate when nothing matches). In a test call, type what the caller says. The simulator picks the answer whose keywords the caller uses most, the first in the list on a tie; a Devanagari keyword also matches with a suffix, so फीस matches फीसबद्दल. An escalation keyword wins over any answer and turns the call into Escalated with a Human handoff task. The call detail shows the answer used or the reason for escalation. These are deterministic practice rules, not AI: live answers will come from the external voice engine. Each call keeps a copy of the agent as it was, so later edits do not change past calls.
 
+## Message rules
+
+Under Automations an owner writes rules: when a call ends with an outcome (or any outcome), queue an action such as WhatsApp after a delay, with a message template. Placeholders are `{name}`, `{business}`, `{agent}`, `{next_step}` and `{due}` (IST); anything else in braces without spaces is rejected, and templates are never run as format strings. Once an action has an active rule, only matching rules queue it; an action without rules keeps the plain one-job-per-call behaviour. The first matching rule by creation order wins. WhatsApp still needs the contact's opt-in when queuing, and delivery is suppressed if consent is withdrawn, the action is turned off, or the rule is deactivated or removed. The rendered message is shown on the queued job and included in the signed staging payload as `message`. Nothing is sent to WhatsApp from this app.
+
 ## Routes and accounting
 
 Inspect `/openapi.json` for typed request bodies. Browser mutations require `X-Voice-Client: web` and same-origin access. A signed gateway callback uses its own authentication. Supply an `Idempotency-Key` on call creation, campaign creation and transitions, and order creation. A retry with different input under the same key fails.
@@ -76,6 +80,7 @@ Inspect `/openapi.json` for typed request bodies. Browser mutations require `X-V
 | `/campaigns` and `/campaigns/{id}/{run,pause,cancel}` | Manage practice batches |
 | `/settings`, `/invitations`, `/members/{id}/revoke` | Configure integrations and access |
 | `/jobs/{id}/practice` | Local delivery result |
+| `/rules`, `/rules/{id}`, `/rules/preview` | Owner message rules and a side-effect-free template preview |
 | `/inbox`, `/inbox.csv` | Follow-up inbox with state, priority, owner, language and search filters; CSV of the same rows |
 | `/tasks/{id}/draft` | Copy-only follow-up message in the call's language. Nothing is sent |
 | `/orders`, `/orders/{id}/practice`, `/orders/{id}/checkout` | Order creation and disjoint settlement paths |

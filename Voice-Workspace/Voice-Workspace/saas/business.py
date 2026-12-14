@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Request
 from pydantic import Field, StringConstraints
 
+import automation
 import billing
 import knowledge
 import solutions
@@ -104,7 +105,9 @@ def snapshot(request: Request, space: str):
                                sum(a.state='done') done,sum(a.state='excluded') excluded FROM campaigns c
                                JOIN audience a ON c.id=a.campaign AND c.space=a.space WHERE c.space=?
                                GROUP BY c.id ORDER BY c.created DESC""", space),
-                jobs=rows(db, "SELECT id,call,action,status,attempts,due FROM jobs WHERE space=? ORDER BY rowid DESC", space),
+                jobs=rows(db, """SELECT j.id,j.call,j.action,j.status,j.attempts,j.due,m.body message,m.rule FROM jobs j
+                          LEFT JOIN job_messages m ON m.space=j.space AND m.job=j.id WHERE j.space=? ORDER BY j.rowid DESC""", space),
+                rules=rows(db, "SELECT * FROM rules WHERE space=? ORDER BY rowid", space),
                 orders=rows(db, "SELECT * FROM orders WHERE space=? ORDER BY rowid DESC", space),
                 ledger=rows(db, "SELECT * FROM ledger WHERE space=? ORDER BY rowid DESC LIMIT 100", space),
                 audit=rows(db, "SELECT * FROM audit WHERE space=? ORDER BY rowid DESC LIMIT 50", space),
@@ -204,13 +207,11 @@ def simulate(db, space, actor, data, campaign=None):
                 data.language, name, json.dumps(transcript), DURATION, now()))
     if insight:
         db.execute("INSERT INTO call_insights VALUES(?,?,?,?)", (space, ident, *insight))
+    due = now() + outcome["due"]
     if next_task:
         db.execute("INSERT INTO tasks(space,id,call,owner,note,due) VALUES(?,?,?,?,?,?)",
-                   (space, uid(), ident, actor, next_task, now() + outcome["due"]))
-    for action in json.loads(ws["actions"]):
-        if action != "whatsapp" or contact["whatsapp"]:
-            db.execute("INSERT INTO jobs(space,id,call,action,due) VALUES(?,?,?,?,?)",
-                       (space, uid(), ident, action, now()))
+                   (space, uid(), ident, actor, next_task, due))
+    automation.queue(db, space, actor, ident, ws, contact, config["name"], name, next_task, due)
     audit(db, space, actor, "practice.completed", ident)
     return {"id": ident}
 

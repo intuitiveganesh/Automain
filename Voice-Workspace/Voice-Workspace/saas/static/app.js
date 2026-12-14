@@ -317,12 +317,16 @@ function batch(id,action){
         });
 }
 function jobRow(j){
-    return item(actions()[j.action]||j.action,j.status+' · '+j.attempts+' attempts',
+    return item(actions()[j.action]||j.action,j.status+' · '+j.attempts+' attempts'+(j.message?' · “'+j.message+'”':''),
         ['queued','failed'].includes(j.status)?btn('Review','job:'+j.id,'link'):badge(j.status));
 }
 function automations(){
     return head('Automations','Choose what to queue after a completed call.',btn('Edit rules','rules','primary',7))+
         `<div class="three">${Object.entries(actions()).map(([k,n],i)=>card(`<div class="row">${tile([18,21,3][i%3],['green','blue','violet'][i%3])}${pill(t.workspace.actions.includes(k)?'On':'Off')}</div><h3 class="sp">${n}</h3>`)).join('')}</div>
+        <div class="card inner sp"><div class="row"><h2>Message rules</h2>${btn('New rule','rule','link',11)}</div>
+        <p class="sub">After a call ends with an outcome, queue an action with your message. Once an action has an active rule, only matching rules queue it.</p>
+        ${t.rules.map(r=>item(r.name,(r.outcome==='*'?'Any outcome':r.outcome)+' → '+(actions()[r.action]||r.action)+' · '+(r.delay?'after '+r.delay/60+' min':'right away'),
+            `<div class="line">${badge(r.active?'active':'paused')}${btn('Edit','rule:'+r.id,'link')}</div>`)).join('')||empty('No rules yet. Calls queue a plain action for each enabled automation.')}</div>
         <div class="card inner sp"><h2>Practice queue</h2><p class="sub">Delivery outcomes here are simulations. n8n staging runs separately.</p>
         ${t.jobs.map(j=>`<div class="cut sm">${btn('Open call · '+nameOf(by(t.calls,j.call).lead),'detail:'+j.call,'link')}${jobRow(j)}</div>`).join('')||empty('No actions yet.')}</div>`;
 }
@@ -457,6 +461,38 @@ async function copy(){
     try{await navigator.clipboard.writeText(box.value);notify('Message copied')}
     catch{box.select?.();notify('Copy is unavailable here. The message is selected for copying.')}
 }
+// Message rules. The preview comes from the server so it renders exactly like queued messages.
+const fields=['name','business','agent','next_step','due'];
+function editRule(id){
+    const r=by(t.rules,id)||{name:'',outcome:'Callback',action:'whatsapp',template:'Hi {name}, thanks for calling {business}. Next step: {next_step} by {due}.',delay:600,active:true,version:0};
+    const outs=['*',...outcomes()], acts=Object.keys(actions());
+    panel(id?'Edit rule':'New rule',field('Rule name','name',r.name)+
+        sel('When a call ends as','outcome',outs.map(o=>o==='*'?'Any outcome':o),Math.max(0,outs.indexOf(r.outcome)))+
+        sel('Queue this action','action',acts.map(a=>actions()[a]),Math.max(0,acts.indexOf(r.action)))+
+        `<label>Message<textarea id="ruletemplate" name="template" maxlength="1000" required>${esc(r.template)}</textarea></label>`+
+        `<div class="line wrap">${fields.map(f=>btn('{'+f+'}','chip:'+f,'chip')).join('')}</div>`+
+        `<div class="feature green" id="rulepreview" aria-live="polite">Preview loads here.</div>`+
+        `<label>Wait before sending · minutes<input name="delay" type="number" min="0" max="10080" step="1" value="${r.delay/60}"></label>`+
+        check('Active','active',r.active)+info('WhatsApp messages still need the contact’s WhatsApp opt-in. Nothing leaves the app in practice mode.'),
+        'Save rule',async x=>{
+            await api(base()+'/rules'+(id?'/'+id:''),id?'PUT':'POST',{name:x.name,outcome:outs[x.outcome],action:acts[x.action],
+                template:x.template,delay:Math.round(Number(x.delay||0)*60),active:!!x.active,version:r.version});
+            await refresh(5,'Rule saved');
+        });
+    $('ruletemplate').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>safely(preview),300)};
+    return preview();
+}
+async function preview(){
+    const box=$('ruletemplate'), out=$('rulepreview');
+    try{out.textContent=(await api(base()+'/rules/preview','POST',{template:box.value})).text;out.className='feature green'}
+    catch(error){out.textContent=error.message;out.className='feature red'}
+}
+function chip(f){
+    const box=$('ruletemplate');
+    box.setRangeText?.('{'+f+'}',box.selectionStart,box.selectionEnd,'end');
+    box.focus();
+    return preview();
+}
 // Explicit handler map keeps user content out of executable code.
 const handlers={
     admin,hold,
@@ -469,7 +505,7 @@ const handlers={
     template:i=>editAgent('',i),agent:editAgent,lead:editLead,test,detail,task:editTask,
     tasks:()=>panel('Follow-ups',tasksHTML(t.tasks)),campaign,batch,
     results:id=>panel('Campaign results',callRows(t.calls.filter(c=>c.campaign===id))),
-    rules,resolve,draft,copy,tab:k=>{view.tab=k;return loadInbox()},job:id=>panel('Practice delivery',info('Simulate an acknowledgement or retryable failure. No message will leave the app.')+
+    rules,rule:editRule,chip,preview,resolve,draft,copy,tab:k=>{view.tab=k;return loadInbox()},job:id=>panel('Practice delivery',info('Simulate an acknowledgement or retryable failure. No message will leave the app.')+
         btn('Simulate delivery','deliver:'+id+':ok','primary')+btn('Simulate failure','deliver:'+id+':fail')),
     deliver:async(id,result)=>{const j=await post('/jobs/'+id+'/practice',{success:result==='ok'});await refresh(5,'Action '+j.status)},
     ledger:()=>panel('Latest 100 entries',t.ledger.map(l=>item(l.event.split('/')[0],stamp(l.at),pill((l.delta>=0?'+':'−')+dur(Math.abs(l.delta))))).join('')),

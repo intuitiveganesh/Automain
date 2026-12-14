@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import APIRouter, Request
 
+import automation
 from core import (PREFIX, Input, audit, member, now, one, record, require, rows, tx, uid)
 
 router = APIRouter()
@@ -26,7 +27,8 @@ def permitted(db, space, job):
     if db.execute("SELECT 1 FROM holds WHERE space=?", (space,)).fetchone():
         return False
     enabled = not ws["paused"] and job["action"] in json.loads(ws["actions"])
-    return enabled and (job["action"] != "whatsapp" or contact["whatsapp"])
+    return (enabled and (job["action"] != "whatsapp" or contact["whatsapp"])
+            and automation.rule_active(db, space, job["id"]))
 
 
 def finish(db, space, job, success):
@@ -84,6 +86,9 @@ def run_job(space):
         payload = {"event":"call.completed", "version":1, "practice":True, "workspace_id":space,
                    "call_id":call["id"], "lead_id":call["lead"], "outcome":call["outcome"],
                    "action_id":job["id"], "action":job["action"]}
+        body = automation.message(db, space, job["id"])
+        if body is not None:
+            payload["message"] = body
         db.execute("UPDATE jobs SET status='sending',lease=?,due=? WHERE space=? AND id=?",
                    (lease, now()+90, space, job["id"]))
     raw = json.dumps(payload, separators=(",", ":")).encode()

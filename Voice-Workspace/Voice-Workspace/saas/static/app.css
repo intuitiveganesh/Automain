@@ -332,3 +332,4 @@ textarea.draft{min-height:150px}
 #inboxtabs{flex-wrap:nowrap}
 #inboxtabs button{flex:1;justify-content:center;padding-inline:8px;gap:6px;white-space:nowrap}
 @media (min-width:741px){#inboxtabs button{flex:0 0 auto;padding-inline:14px}}
+.chip{border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:13px;font-weight:500;background:var(--pale);color:var(--blue)}
