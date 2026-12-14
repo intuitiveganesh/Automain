@@ -196,8 +196,12 @@ class Engine:
 
     def fail(self, ident, reason):
         row = self.store.call(ident)
-        data = {"call_id": ident, "tenant": row["tenant"], "direction": row["direction"], "number": row["number"],
-                "reason": reason, "started_at": row["created"], "intent_id": row["intent"]}
+        if not row["intent"]:
+            # The contract's call.failed is for campaign intents only: anything else just ends here.
+            self.move(ident, ["queued", "dialing"], "failed", reason=reason, ended=self.clock())
+            return
+        # Exactly the fields CONTROL_PLANE.md lists for call.failed; the app refuses any other field, and no number is sent.
+        data = {"call_id": ident, "tenant": row["tenant"], "intent_id": row["intent"], "reason": reason}
         self.close(ident, ["queued", "dialing"], "failed", "call.failed", data, reason=reason, ended=self.clock())
 
     def close(self, ident, before, after, kind, data, **values):

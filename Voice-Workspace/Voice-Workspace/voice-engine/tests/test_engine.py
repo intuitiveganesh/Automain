@@ -212,7 +212,7 @@ class Failed(Base):
         first, second = self.events()
         self.assertEqual((first["type"], first["data"]["reason"]), ("call.failed", "no_answer"))
         self.assertEqual(second["data"]["reason"], "busy")
-        self.assertEqual(set(first["data"]), {"call_id", "tenant", "direction", "number", "reason", "started_at", "intent_id"})
+        self.assertEqual(set(first["data"]), {"call_id", "tenant", "intent_id", "reason"})  # exactly the contract; no number
         self.assertEqual(self.client.get("/v1/calls/" + first["data"]["call_id"]).json()["reason"], "no_answer")
 
     def test_provider_refusal_is_a_failed_call(self):
