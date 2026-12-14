@@ -127,10 +127,10 @@ class WithApp(EngineBase):
         self.assertEqual(self.app.get(self.url).json()["balance"]["remaining"], 6000 - call["seconds"])
         states = {r["lead"]: r["state"] for r in self.query("SELECT * FROM live_audience WHERE campaign=?", campaign)}
         self.assertEqual(states[answered], "done")
-        # Contract gap: the app records call.failed but ignores it, so the busy lead stays dialing.
-        failed = next(r for r in replies if r.get("ignored"))
-        self.assertEqual(states[busy], "dialing")
-        self.assertTrue(failed["received"].startswith("evt_"))
+        # The app applies call.failed: the busy lead is marked unreached with the engine's reason.
+        self.assertEqual(states[busy], "unreached")
+        self.assertEqual(rows[busy]["intent"], self.query("SELECT intent FROM live_audience WHERE lead=?", busy)[0]["intent"])
+        self.assertEqual(self.query("SELECT reason FROM live_audience WHERE lead=?", busy)[0]["reason"], "busy")
         # Idempotency: a repeated intent is the original call, and a second event for it is a duplicate.
         sent = self.query("SELECT * FROM live_audience WHERE lead=?", answered)[0]
         again = self.client.post("/v1/calls", json={
