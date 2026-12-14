@@ -18,6 +18,7 @@ import inbox
 import limits
 import live
 import profiles
+import ops
 import reports
 import security
 import solutions
@@ -29,6 +30,7 @@ async def lifespan(app):
     core.init()
     solutions.catalog()
     solutions.hours_override()
+    ops.check()
     yield
 
 
@@ -52,7 +54,7 @@ async def protect(request: Request, call_next):
     result.headers["X-Content-Type-Options"] = "nosniff"
     result.headers["Referrer-Policy"] = "no-referrer"
     result.headers["Content-Security-Policy"] = (
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " + ops.media_src() +
         "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
     )
     if request.url.path == "/checkout.html":
@@ -93,6 +95,7 @@ app.include_router(reports.router)
 app.include_router(automation.router)
 app.include_router(live.router)
 app.include_router(profiles.router)
+app.include_router(ops.router)
 app.include_router(whatsapp.router)
 app.mount("/", StaticFiles(directory=core.ROOT / "static", html=True), name="web")
 

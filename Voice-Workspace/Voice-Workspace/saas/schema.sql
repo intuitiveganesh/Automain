@@ -170,6 +170,26 @@ CREATE TABLE IF NOT EXISTS profile_revisions(
  space TEXT, agent TEXT, revision INTEGER, profile TEXT NOT NULL, actor TEXT REFERENCES users, source INTEGER,
  published INTEGER NOT NULL, PRIMARY KEY(space,agent,revision), FOREIGN KEY(space,agent) REFERENCES agents(space,id));
 -- End W1.
+-- W5 ops: recording keys, operator cost rates (millipaise per unit, none by default), per-call cost lines,
+-- usage with no rate (unpriced), reply latency, and prepaid provider balances (paise) for the low-balance alert.
+CREATE TABLE IF NOT EXISTS call_recordings(
+ space TEXT, call_id TEXT, key TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(space,call_id),
+ FOREIGN KEY(space,call_id) REFERENCES calls(space,id));
+CREATE TABLE IF NOT EXISTS cost_rates(
+ item TEXT PRIMARY KEY, millipaise INTEGER NOT NULL CHECK(millipaise>=0), updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS call_costs(
+ space TEXT, call_id TEXT, item TEXT, units INTEGER NOT NULL, millipaise INTEGER NOT NULL, at INTEGER NOT NULL,
+ PRIMARY KEY(space,call_id,item), FOREIGN KEY(space,call_id) REFERENCES calls(space,id));
+CREATE INDEX IF NOT EXISTS call_costs_at ON call_costs(item,at);
+CREATE TABLE IF NOT EXISTS call_unpriced(
+ space TEXT, call_id TEXT, item TEXT, units INTEGER NOT NULL, PRIMARY KEY(space,call_id,item),
+ FOREIGN KEY(space,call_id) REFERENCES calls(space,id));
+CREATE TABLE IF NOT EXISTS call_latency(
+ space TEXT, call_id TEXT, p50_ms INTEGER NOT NULL, p95_ms INTEGER NOT NULL, turns INTEGER NOT NULL,
+ PRIMARY KEY(space,call_id), FOREIGN KEY(space,call_id) REFERENCES calls(space,id));
+CREATE TABLE IF NOT EXISTS provider_balances(
+ provider TEXT PRIMARY KEY, balance_paise INTEGER NOT NULL, set_at INTEGER NOT NULL, actor TEXT REFERENCES operators(user));
+-- End W5.
 CREATE INDEX IF NOT EXISTS history ON calls(space,created DESC);
 CREATE INDEX IF NOT EXISTS due_jobs ON jobs(status,due);
 CREATE INDEX IF NOT EXISTS pending ON tasks(space,closed,due);
