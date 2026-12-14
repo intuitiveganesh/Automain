@@ -234,6 +234,10 @@ class CampaignLanguage(Base):
 
 
 class CallingHours(Base):
+    def setUp(self):
+        super().setUp()
+        del os.environ["VOICE_CALLING_HOURS"]  # test the real window
+
     def campaign(self):
         s = self.client.get(self.url).json()
         lead = self.client.post(self.url + "/leads", json=dict(name="L", reference="h-1", voice=True, whatsapp=False,

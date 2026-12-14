@@ -13,7 +13,7 @@ RULE = dict(name="Callback WhatsApp", outcome="Callback", action="whatsapp",
             template="Hi {name}, {business} here. {next_step} by {due}. – {agent}", delay=600, active=True)
 
 
-class Automation(Base):
+class AutomationBase(Base):
     def setUp(self):
         super().setUp()
         self.lead = dict(name="Asha Sample", reference="a-1", voice=True, whatsapp=True, evidence="Practice form")
@@ -44,6 +44,8 @@ class Automation(Base):
     def deliver(self, job):
         return self.post("/jobs/" + job["id"] + "/practice", {"success": True})["status"]
 
+
+class Automation(AutomationBase):
     def test_rule_renders_message_and_delays_job(self):
         rule = self.post("/rules", RULE)["id"]
         call = self.call()
@@ -167,7 +169,7 @@ class Automation(Base):
         self.assertEqual((sent["action_id"], sent["message"]), (job["id"], job["message"]))
 
 
-class RemovedOutcome(Automation):
+class RemovedOutcome(AutomationBase):
     def test_rule_with_removed_outcome_can_still_be_paused(self):
         sol = self.state()["solution"]
         outcomes = dict(sol["outcomes"], Quoted={"next": "Send quote", "due": 60, "priority": False})
@@ -183,7 +185,7 @@ class RemovedOutcome(Automation):
         self.assertEqual(r.status_code, 422)  # a new outcome name must still exist
 
 
-class DeleteRule(Automation):
+class DeleteRule(AutomationBase):
     def delete(self, rule, version, client=None):
         return (client or self.client).delete(self.url + "/rules/" + rule, params={"version": version})
 

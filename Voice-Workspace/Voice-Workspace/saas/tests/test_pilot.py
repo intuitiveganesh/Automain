@@ -17,7 +17,9 @@ class Base(unittest.TestCase):
         self.setup_code = secrets.token_hex(20)
         self.password = secrets.token_hex(16)
         for cm in (patch.object(core, "PATH", Path(tmp.name)/"test.db"),
-                   patch.dict(os.environ, {"VOICE_SETUP_CODE": self.setup_code}, clear=True)):
+                   patch.dict(os.environ, {"VOICE_SETUP_CODE": self.setup_code,
+                                         # Campaign tests must pass at any hour; CallingHours tests clear this.
+                                         "VOICE_CALLING_HOURS": "0-24"}, clear=True)):
             cm.start()
             self.addCleanup(cm.stop)
         core.init()
