@@ -21,6 +21,7 @@ import solutions
 async def lifespan(app):
     core.init()
     solutions.catalog()
+    solutions.hours_override()
     yield
 
 

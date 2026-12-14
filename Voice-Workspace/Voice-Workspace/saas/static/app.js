@@ -420,7 +420,7 @@ function solution(){
         });
 }
 // Follow-up inbox. Filters run on the server so the CSV export matches the list.
-let view={tab:'open',owner:'',language:'',q:'',shown:50},inboxData={rows:[],counts:{open:0,priority:0,resolved:0}},searchTimer,inboxLoads=0;
+let view={tab:'open',owner:'',language:'',q:'',shown:50},inboxData={rows:[],total:0,counts:{open:0,priority:0,resolved:0}},searchTimer,inboxLoads=0;
 const tabs={open:'Open',priority:'Priority',resolved:'Resolved'};
 function inboxQuery(){
     const p=new URLSearchParams({state:view.tab==='resolved'?'resolved':'open',priority:view.tab==='priority'?'1':'0'});
@@ -500,7 +500,10 @@ function editRule(id){
 }
 function deleteRule(id){
     const r=by(t.rules,id);
-    panel('Delete rule',info('Delete “'+esc(r.name)+'”? Messages it already queued will not be delivered.','amber'),'Delete rule',async()=>{
+    const last=!t.rules.some(x=>x.id!==id&&x.action===r.action), label=esc(actions()[r.action]||r.action);
+    panel('Delete rule',info('Delete “'+esc(r.name)+'”? Messages it already queued will not be delivered.','amber')+
+        (last?info('This is the only rule for '+label+'. After deleting it, every call queues a plain '+label+' job again, still only with opt-in. To stop messages, pause the rule instead.','red'):''),
+        'Delete rule',async()=>{
         await api(base()+'/rules/'+id+'?version='+r.version,'DELETE');
         await refresh(5,'Rule deleted');
     });

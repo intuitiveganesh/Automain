@@ -196,16 +196,21 @@ def check(db, space, kind, value):
     return data
 
 
+def hours_override():
+    """VOICE_CALLING_HOURS=start-end overrides every workspace's window, for operator testing. A malformed
+    value is refused rather than ignored; the app checks it at startup."""
+    if not (override := os.getenv("VOICE_CALLING_HOURS")):
+        return None
+    try:
+        start, end = override.split("-")
+        return Hours(start=int(start), end=int(end)).model_dump()
+    except ValueError as exc:
+        raise RuntimeError("VOICE_CALLING_HOURS must look like 9-21") from exc
+
+
 def check_calling_hours(data, at):
-    """Campaign calls only inside the workspace's IST window. VOICE_CALLING_HOURS=start-end overrides it for
-    every workspace, for operator testing; a malformed value is refused rather than ignored."""
-    hours = data["calling_hours"]
-    if override := os.getenv("VOICE_CALLING_HOURS"):
-        try:
-            start, end = override.split("-")
-            hours = Hours(start=int(start), end=int(end)).model_dump()
-        except ValueError as exc:
-            raise RuntimeError("VOICE_CALLING_HOURS must look like 9-21") from exc
+    """Campaign calls only inside the workspace's IST window."""
+    hours = hours_override() or data["calling_hours"]
     hour = ((at + 19800) // 3600) % 24
     require(hours["start"] <= hour < hours["end"],
             f"Outside calling hours ({hours['start']}:00–{hours['end']}:00 IST). Try again within them.", 409)
