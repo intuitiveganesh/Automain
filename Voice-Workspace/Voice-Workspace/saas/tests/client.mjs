@@ -256,14 +256,14 @@ try {
     assert(el('reportrange').innerHTML.includes('aria-pressed="true" data-action="range:month"'));
     // Checkout links: the owner's store addresses, then a lead's link checked against them and escaped in the form.
     await click('go:7');
-    assert(el('workspace').innerHTML.includes('Store web addresses') && el('workspace').innerHTML.includes('None set'));
+    assert(el('workspace').innerHTML.includes('Store web addresses') && el('workspace').innerHTML.includes('None set') && el('workspace').innerHTML.includes('never a shared platform domain'));
     await click('go:3');
     await click('lead:'+contact);
     assert(el('box').innerHTML.includes('Checkout link · optional, needs the store’s web address'));
     await click('close');
     await click('go:7');
     await click('storehosts');
-    assert(el('box').innerHTML.includes('Allowed addresses'));
+    assert(el('box').innerHTML.includes('Allowed addresses') && el('box').innerHTML.includes('a shared platform domain that hosts many shops would allow links to every shop on it'));
     await send({hosts:'shop.example.test\nhttps://evil.example.test'});
     assert.equal(el('toast').textContent,'Use web addresses like shop.example.test, without https:// or a path');
     await send({hosts:' Shop.Example.test \n'});

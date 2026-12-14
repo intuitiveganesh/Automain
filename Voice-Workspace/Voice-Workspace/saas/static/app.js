@@ -483,7 +483,7 @@ function settings(){
         ${item('Campaign calling hours',t.solution.calling_hours.start+':00–'+t.solution.calling_hours.end+':00 IST','')}
         ${Object.entries(t.solution.outcomes).map(([n,o])=>item(n,o.next?o.next+' · '+(o.due?'due in '+o.due/3600+' h':'due now'):'No follow-up task',o.priority?pill('Priority','red'):'')).join('')}`)}
         ${owner()?card(`<div class="row"><h2>Store web addresses</h2>${btn('Edit','storehosts','link')}</div>
-        <p class="sub">Checkout links can be saved and sent on WhatsApp only if they are https:// on one of these addresses or a subdomain of one. This keeps lookalike links away from your customers.</p>
+        <p class="sub">Checkout links can be saved and sent on WhatsApp only if they are https:// on one of these addresses or a subdomain of one. This keeps lookalike links away from your customers. An address also allows all its subdomains, so enter your own shop domain, never a shared platform domain that hosts other stores.</p>
         <div class="line sp">${t.store_hosts.map(h=>pill(h)).join('')||'<span class="sub">None set · no checkout link can be saved</span>'}</div>`):''}
         ${card(`<div class="row"><h2>Security</h2>${pill(account.mfa?'Two-factor on':'Two-factor off',account.mfa?'green':'amber')}</div>
         <p class="sub">Two-factor sign-in asks for a code from an authenticator app after your password.</p>
@@ -747,7 +747,7 @@ const handlers={
     templates:()=>panel('Choose a template',t.solution.templates.map((v,i)=>btn(`<span><b>${esc(v.name)}</b><small>${esc(v.description)}</small></span>`,'template:'+i,'entry',1)).join('')),
     solution,
     storehosts:()=>panel('Store web addresses',area('Allowed addresses · one per line, at most 5, e.g. shop.example.test','hosts',t.store_hosts.join('\n'),false)+
-        info('Give only the address, without https:// or a path. Its subdomains are allowed too. Removing an address stops links on it from being saved or sent.'),
+        info('Give only the address, without https:// or a path. Every subdomain of it is allowed too, so use your own shop domain: a shared platform domain that hosts many shops would allow links to every shop on it. Removing an address stops links on it from being saved or sent.','amber'),
         'Save addresses',async x=>{
             await api(base()+'/store-hosts','PUT',{hosts:(x.hosts||'').split('\n').map(v=>v.trim()).filter(Boolean)});
             await refresh(7,'Store addresses saved');

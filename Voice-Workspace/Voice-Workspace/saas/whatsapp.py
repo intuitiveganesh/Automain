@@ -67,6 +67,8 @@ def prepare(db, space, job):
     if reason := automation.link_reason(db, space, job["id"]):
         return None, reason
     values = json.loads(found["vals"])
+    if "checkout_link" in values:  # the lead's link now, checked just above; never stored with the job
+        values["checkout_link"] = automation.current_link(db, space, job["id"])
     # Meta rejects empty parameters and line breaks inside them. A job queued before a placeholder existed lacks it.
     params = [" ".join(values.get(p, "").split()) for p in json.loads(found["params"])]
     empty = [p for p, v in zip(json.loads(found["params"]), params) if not v]

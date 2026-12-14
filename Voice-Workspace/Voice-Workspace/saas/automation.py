@@ -24,16 +24,18 @@ FIELDS = ("name", "business", "agent", "next_step", "due", "checkout_link")
 TOKEN = re.compile(r"\{([^{}\s]*)\}")  # placeholder-like: braces around text with no spaces
 KNOWN = re.compile(r"\{(" + "|".join(FIELDS) + r")\}")
 SAMPLE = {"name": "Asha Sample", "business": "Demo Academy", "agent": "AI receptionist",
-          "next_step": "Return the call", "due": "15 Dec, 11:00 am",
-          "checkout_link": "https://shop.example.test/cart/sample"}
+          "next_step": "Return the call", "due": "15 Dec, 11:00 am", "checkout_link": "[checkout link]"}
 Template = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 # Meta template names are lowercase letters, digits and underscores; languages are codes like en, en_US, hi, mr.
 WaName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,512}$")]
 WaLanguage = Annotated[str, StringConstraints(pattern=r"^[a-z]{2,3}(_[A-Z]{2})?$")]
 # A DNS name with at least two labels, lowercase ASCII (IDNs in their xn-- form): no IP address, port or trailing dot.
 HOST = re.compile(r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{1,59})")
-Host = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=253)]
+Host = Annotated[str, StringConstraints(strip_whitespace=True, max_length=253)]  # lowered only after the ASCII check
 LINK = "{checkout_link}"
+# Stored messages, the queue and staging payloads show this instead of the link. Only the Meta send carries the
+# lead's link, read when it is sent (current_link), so a link changed or cleared after queuing is honoured.
+SHOWN = "[checkout link]"
 
 
 class Rule(Input):
@@ -97,7 +99,9 @@ def link_problem(link, hosts):
     if "@" in parts.netloc:
         return "The checkout link must not contain a user name or password"
     host = parts.hostname or ""
-    if not HOST.fullmatch(host) or not any(host == h or host.endswith("." + h) for h in hosts):
+    # Non-ASCII is refused before lowercasing: the Kelvin sign K would otherwise turn into an ASCII k.
+    allowed = any(host == h or host.endswith("." + h) for h in hosts)
+    if not parts.netloc.isascii() or not HOST.fullmatch(host) or not allowed:
         return "The checkout link must be on " + " or ".join(hosts)
     if parts.netloc.lower() != host:
         return "The checkout link must not name a port"
@@ -108,13 +112,21 @@ def uses_link(rule):
     return LINK in rule["template"] or "checkout_link" in json.loads(rule["wa_params"] or "[]")
 
 
+def current_link(db, space, job):
+    """The checkout link the job's lead has now, or None. Read at send time, never stored with the job."""
+    found = db.execute("""SELECT k.link FROM jobs j JOIN calls c ON c.space=j.space AND c.id=j.call
+                          JOIN lead_links k ON k.space=c.space AND k.lead=c.lead WHERE j.space=? AND j.id=?""",
+                       (space, job)).fetchone()
+    return found["link"] if found else None
+
+
 def link_reason(db, space, job):
-    """Why a job whose message carries the checkout link may not go out now, or None. The link was checked when
-    it was saved and when the message was built; the owner may have changed the store's addresses since."""
+    """Why a job whose rule uses the checkout link may not go out now, or None. The link was checked when it was
+    saved; staff may have changed or cleared it, and the owner may have changed the store's addresses, since."""
     found = db.execute("SELECT vals FROM wa_values WHERE space=? AND job=?", (space, job)).fetchone()
-    link = json.loads(found["vals"]).get("checkout_link") if found else None
-    if link is None:
+    if not (found and "checkout_link" in json.loads(found["vals"])):
         return None  # this job's rule does not use the link
+    link = current_link(db, space, job)
     if not link:
         return "No checkout link on the lead"
     problem = link_problem(link, store_hosts(db, space))
@@ -148,11 +160,8 @@ def queue(db, space, actor, call, ws, contact, agent, outcome, next_step, due):
     """Queue this call's actions. Called inside the call's transaction."""
     rules = rows(db, """SELECT r.*,t.params wa_params FROM rules r LEFT JOIN wa_templates t
                         ON t.space=r.space AND t.rule=r.id WHERE r.space=? ORDER BY r.rowid""", space)
-    saved = db.execute("SELECT link FROM lead_links WHERE space=? AND lead=?", (space, contact["id"])).fetchone()
-    # Checked again now: the store's allowed addresses may have changed since the link was saved.
-    link = saved["link"] if saved and not link_problem(saved["link"], store_hosts(db, space)) else ""
     values = {"name": contact["name"], "business": ws["name"], "agent": agent, "next_step": next_step,
-              "due": when(due) if next_step else "", "checkout_link": link}
+              "due": when(due) if next_step else "", "checkout_link": SHOWN}
     for action in json.loads(ws["actions"]):
         if action == "whatsapp" and (not contact["whatsapp"] or do_not_contact(db, space, contact["id"])):
             continue
@@ -168,7 +177,7 @@ def queue(db, space, actor, call, ws, contact, agent, outcome, next_step, due):
                        (space, job, chosen["id"], render(chosen["template"], values)))
             audit(db, space, actor, "rule.applied", chosen["id"] + "/" + job)
             if action == "whatsapp":  # the live sender fills the rule's Meta template from these
-                # The link is kept only for a rule that uses it; link_reason() checks it again before sending.
+                # The checkout_link key marks a rule that uses the link; the sender fills in the lead's current one.
                 kept = values if uses_link(chosen) else {k: v for k, v in values.items() if k != "checkout_link"}
                 db.execute("INSERT INTO wa_values VALUES(?,?,?)", (space, job, json.dumps(kept)))
 
@@ -229,10 +238,10 @@ def delete(request: Request, space: str, ident: str, version: int):
 def save_hosts(request: Request, space: str, data: StoreHosts):
     """Owner sets the web addresses checkout links may point to. An empty list means no link can be saved, and
     links already saved are not sent (link_reason)."""
-    hosts = list(dict.fromkeys(data.hosts))
     with tx() as db:
         user = member(db, request, space, True)
-        require(all(HOST.fullmatch(h) for h in hosts),
+        hosts = list(dict.fromkeys(h.lower() for h in data.hosts))
+        require(all(h.isascii() for h in data.hosts) and all(HOST.fullmatch(h) for h in hosts),
                 "Use web addresses like shop.example.test, without https:// or a path", 422)
         db.execute("INSERT OR REPLACE INTO store_hosts VALUES(?,?,?)", (space, json.dumps(hosts), now()))
         audit(db, space, user["id"], "workspace.store_hosts", ", ".join(hosts))

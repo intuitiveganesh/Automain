@@ -59,10 +59,14 @@ class Validation(AutomationBase):
             "https://shop.example.test/​cart": "hidden",  # zero-width space
             "https://shop.example.test/‮cart": "hidden",  # right-to-left override
             "https://shop.example.test/\x00": "hidden",
+            "https://shop.example.\u212atest/c": "must be on shop.example.test",  # Kelvin sign lowercases to k
+            "https://shöp.example.test/c": "must be on shop.example.test",
         }
         for link, reason in refused.items():
             self.assertIn(reason, automation.link_problem(link, HOSTS) or "", repr(link))
         self.assertIn("Settings", automation.link_problem(LINK, []))
+        self.assertIn("must be on kart.test", automation.link_problem("https://\u212aart.test/c", ["kart.test"]))
+        self.assertIsNone(automation.link_problem("https://shop.example.test/größe", HOSTS))  # only the host is ASCII-only
 
 
 class Base(AutomationBase):
@@ -96,7 +100,8 @@ class StoreHosts(Base):
         self.assertEqual(self.state(staff)["store_hosts"], HOSTS)  # staff see them for the lead form hint
         for bad in (["https://shop.example.test"], ["shop.example.test/cart"], ["shop.example.test:443"],
                     ["localhost"], ["10.0.0.1"], ["*.example.test"], ["shop..example.test"], ["user@shop.example.test"],
-                    ["a.test", "b.test", "c.test", "d.test", "e.test", "f.test"], [""], "shop.example.test"):
+                    ["a.test", "b.test", "c.test", "d.test", "e.test", "f.test"], [""], "shop.example.test",
+                    ["\u212aart.test"], ["shöp.example.test"]):
             self.hosts(bad, status=422)
         self.assertEqual(self.state()["store_hosts"], HOSTS)
         saved = self.hosts([" Shop.Example.TEST ", "shop.example.test", "pay.example.test"]).json()
@@ -163,37 +168,40 @@ class Rendering(Base):
         rule = self.post("/rules", LINK_RULE)["id"]
         self.put_lead(checkout_link=LINK)
         job = self.jobs(self.call("a"))["whatsapp"]
-        self.assertEqual(job["message"], f"Hi Asha Sample, finish your order at Pilot: {LINK}")
+        self.assertEqual(job["message"], "Hi Asha Sample, finish your order at Pilot: [checkout link]")
         self.assertEqual(self.deliver(job), "delivered")
         self.put_lead(checkout_link="")
         job = self.jobs(self.call("b"))["whatsapp"]
-        self.assertEqual((job["rule"], job["message"]), (rule, "Hi Asha Sample, finish your order at Pilot: "))
+        self.assertEqual((job["rule"], job["message"]), (rule, "Hi Asha Sample, finish your order at Pilot: [checkout link]"))
         self.assertEqual(self.deliver(job), "failed")
         job = self.jobs(self.call("b"))["whatsapp"]
         self.assertEqual(job["reason"], "No checkout link on the lead")
         self.assertTrue(any(t["note"] == "Return the call" and not t["closed"] for t in self.state()["tasks"]))
 
-    def test_link_kept_only_for_rules_that_use_it(self):
+    def test_marked_only_for_rules_that_use_it_and_never_stored_with_the_job(self):
         self.put_lead(checkout_link=LINK)
-        self.post("/rules", dict(LINK_RULE, template="Hi {name}"))
-        self.call()
+        rule = self.post("/rules", dict(LINK_RULE, template="Hi {name}"))["id"]
+        self.call("a")
+        self.client.put(self.url + "/rules/" + rule, json=dict(LINK_RULE, version=1))
+        self.call("b")
         with core.tx(False) as db:
-            vals = [json.loads(r["vals"]) for r in db.execute("SELECT vals FROM wa_values")]
-        self.assertEqual(len(vals), 1)
+            vals = [json.loads(r["vals"]) for r in db.execute("SELECT vals FROM wa_values ORDER BY rowid")]
+            bodies = " ".join(r["body"] for r in db.execute("SELECT body FROM job_messages"))
         self.assertNotIn("checkout_link", vals[0])
+        self.assertEqual(vals[1]["checkout_link"], "[checkout link]")
+        self.assertNotIn("shop.example.test", json.dumps(vals) + bodies)
 
     def test_only_whatsapp_rules_and_preview(self):
         r = self.client.post(self.url + "/rules", json=dict(LINK_RULE, action="sheets"))
         self.assertEqual((r.status_code, r.json()["detail"]), (422, "Only WhatsApp rules can use {checkout_link}"))
         preview = self.client.post(self.url + "/rules/preview", json={"template": "Pay here: {checkout_link}"})
-        self.assertEqual(preview.json()["text"], "Pay here: https://shop.example.test/cart/sample")
+        self.assertEqual(preview.json()["text"], "Pay here: [checkout link]")
 
-    def test_link_checked_again_when_the_message_is_built(self):
+    def test_cleared_after_queuing_is_not_sent(self):
         self.post("/rules", LINK_RULE)
         self.put_lead(checkout_link=LINK)
-        self.hosts(["other.example.test"])
         job = self.jobs(self.call())["whatsapp"]
-        self.assertNotIn("shop.example.test", job["message"])
+        self.put_lead(checkout_link="")
         self.assertEqual(self.deliver(job), "failed")
         self.assertEqual(self.jobs(self.call())["whatsapp"]["reason"], "No checkout link on the lead")
 
@@ -220,6 +228,20 @@ class Send(LiveBase, Base):
         params = self.http.call_args.kwargs["json"]["template"]["components"][0]["parameters"]
         self.assertEqual(params, [{"type": "text", "text": "Asha Sample"}, {"type": "text", "text": LINK}])
         self.assertEqual(self.job(job)["status"], "sent")
+
+    def test_the_leads_current_link_is_sent(self):
+        job = self.queued("a")
+        newer = "https://pay.shop.example.test/cart/c-1002"
+        self.assertEqual(self.put_lead(checkout_link=newer).status_code, 200)  # changed after the call
+        self.assertEqual(whatsapp.run_whatsapp(self.space), "sent")
+        self.assertEqual(self.http.call_args.kwargs["json"]["template"]["components"][0]["parameters"][1]["text"], newer)
+        self.assertNotIn(LINK, json.dumps(self.http.call_args.kwargs["json"]))
+        self.http.reset_mock()
+        job = self.queued("b")
+        self.assertEqual(self.put_lead(checkout_link="").status_code, 200)  # cleared after the call
+        self.assertEqual(whatsapp.run_whatsapp(self.space), "failed")
+        self.assertEqual(self.job(job)["reason"], "No checkout link on the lead")
+        self.http.assert_not_called()
 
     def test_checked_again_at_send_time_after_the_host_is_removed(self):
         job = self.queued()
@@ -255,7 +277,7 @@ class Send(LiveBase, Base):
         self.assertEqual(self.job(queued_before_stop)["status"], "suppressed")
         self.http.assert_not_called()
 
-    def test_staging_payload_carries_the_link_only_in_the_message(self):
+    def test_staging_payload_never_carries_the_link(self):
         del os.environ["VOICE_WHATSAPP"]  # live WhatsApp off: the WhatsApp job may go to the staging receiver
         os.environ.update({"VOICE_N8N_SPACE": self.space, "VOICE_N8N_SECRET": secrets.token_hex(),
                            "VOICE_N8N_URL": "https://sandbox.example.test"})
@@ -267,8 +289,10 @@ class Send(LiveBase, Base):
             while connectors.run_job(self.space) != "idle":
                 pass
             whatsapp_payload = next(p for p in sent if p["action"] == "whatsapp")
-            self.assertEqual(whatsapp_payload["message"], f"Hi Asha Sample, finish your order at Pilot: {LINK}")
-            self.assertEqual([k for k, v in whatsapp_payload.items() if v == LINK], [])  # no field of its own
+            self.assertTrue(whatsapp_payload["practice"])  # n8n would append this message to the Practice sheet
+            self.assertEqual(whatsapp_payload["message"], "Hi Asha Sample, finish your order at Pilot: [checkout link]")
+            self.assertEqual({p["action"] for p in sent}, {"sheets", "whatsapp"})
+            self.assertNotIn("shop.example.test", json.dumps(sent))
             self.queued("b")
             self.hosts(["other.example.test"])
             count = len(sent)
@@ -343,7 +367,8 @@ class D2CPack(AutomationBase):
         call = self.client.post(self.d2c + "/calls", json=body, headers={"Idempotency-Key": "q"}).json()["id"]
         job = next(j for j in self.client.get(self.d2c).json()["jobs"] if j["call"] == call)
         self.assertEqual(job["message"], "Hi Asha Sample, thank you for speaking with Demo Store. Here is your "
-                                         f"checkout link to complete your order: {LINK} Reply STOP to stop these messages.")
+                                         "checkout link to complete your order: [checkout link] Reply STOP to stop "
+                                         "these messages.")
 
 
 class PackRules(AutomationBase):
