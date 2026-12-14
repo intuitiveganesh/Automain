@@ -147,3 +147,18 @@ class Calls(Base):
         mine = other.post("/api/spaces", json={"name": "Mine", "plan": "Reception"}).json()["id"]
         self.assertEqual(other.get("/api/spaces/" + mine + "/calls/" + ident).status_code, 404)
         self.assertEqual(self.client_for().get(self.url + "/calls/" + ident).status_code, 401)
+
+    def test_hand_over_reply_in_callers_language(self):
+        self.save()
+        replies = {}
+        for key, language in (("h", "Hindi"), ("m", "Marathi"), ("e", "English"), ("t", "Tamil")):
+            if language == "Tamil":
+                sol = self.client.get(self.url).json()["solution"]
+                self.client.put(self.url + "/solution", json={"languages": sol["languages"] + ["Tamil"],
+                                "outcomes": sol["outcomes"], "version": sol["version"]})
+            d = self.detail(self.call(key, question="complaint", language=language)["id"])
+            replies[language] = d["transcript"][2]
+        self.assertEqual(replies["Hindi"], "मैं आपको हमारी टीम के एक सदस्य से जोड़ रहा हूँ।")
+        self.assertEqual(replies["Marathi"], "मी तुम्हाला आमच्या टीममधील एका सदस्याशी जोडत आहे.")
+        self.assertEqual(replies["English"], "Let me connect you with a member of our team.")
+        self.assertEqual(replies["Tamil"], replies["English"])  # languages without a line fall back to English

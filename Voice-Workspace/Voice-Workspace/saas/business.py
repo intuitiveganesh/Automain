@@ -183,6 +183,12 @@ def task(request: Request, space: str, ident: str, data: Task):
         return {"id": ident}
 
 
+# What the agent says when it hands the caller to a person. Other languages fall back to English.
+HANDOFF = {"English": "Let me connect you with a member of our team.",
+           "Hindi": "मैं आपको हमारी टीम के एक सदस्य से जोड़ रहा हूँ।",
+           "Marathi": "मी तुम्हाला आमच्या टीममधील एका सदस्याशी जोडत आहे."}
+
+
 def simulate(db, space, actor, data, campaign=None):
     ws = one(db, "SELECT * FROM spaces WHERE id=?", space)
     require(not ws["paused"] and not db.execute("SELECT 1 FROM holds WHERE space=?", (space,)).fetchone(),
@@ -200,7 +206,7 @@ def simulate(db, space, actor, data, campaign=None):
         entry = knowledge.match(config, data.question)
         reason = knowledge.escalate(config, data.question, entry)
         name = "Escalated" if reason else name
-        reply = "Let me connect you with a member of our team." if reason else (entry or config)["answer"]
+        reply = HANDOFF.get(data.language, HANDOFF["English"]) if reason else (entry or config)["answer"]
         insight = (entry["question"] if entry else None, reason)
     outcome = solution["outcomes"][name]
     ident = uid()
