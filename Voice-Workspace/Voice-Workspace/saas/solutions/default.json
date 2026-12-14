@@ -4,7 +4,10 @@
     "Callback": {"next": "Return the call", "due": 3600, "priority": false},
     "Booked": {"next": "Confirm visit", "due": 3600, "priority": false},
     "Answered": {"next": "", "due": 0, "priority": false},
-    "Escalated": {"next": "Human handoff", "due": 0, "priority": true}
+    "Escalated": {"next": "Human handoff", "due": 0, "priority": true},
+    "Voicemail": {"next": "Try again later", "due": 14400, "priority": false},
+    "Opted out": {"next": "", "due": 0, "priority": false},
+    "Data deletion": {"next": "Complete the deletion request", "due": 86400, "priority": true}
   },
   "actions": {
     "whatsapp": "WhatsApp confirmation",
@@ -28,8 +31,11 @@
   ],
   "calling_hours": {"start": 9, "end": 21},
   "prompts": {
-    "English": {"Callback": "Please call me later.", "Booked": "I would like a visit.", "Answered": "What are your hours?", "Escalated": "Can I speak to someone?"},
-    "Hindi": {"Callback": "बाद में फोन करेंगे?", "Booked": "मुझे मिलने का समय चाहिए।", "Answered": "समय क्या है?", "Escalated": "किसी से बात करनी है।"},
-    "Marathi": {"Callback": "मला नंतर फोन कराल का?", "Booked": "मला भेट ठरवायची आहे.", "Answered": "वेळ काय आहे?", "Escalated": "प्रतिनिधीशी बोलायचे आहे."}
+    "English": {"Callback": "Please call me later.", "Booked": "I would like a visit.", "Answered": "What are your hours?", "Escalated": "Can I speak to someone?",
+      "Voicemail": "The person you are calling is not available. Please leave a message after the tone.", "Opted out": "Please do not call me again.", "Data deletion": "Please delete my details from your records."},
+    "Hindi": {"Callback": "बाद में फोन करेंगे?", "Booked": "मुझे मिलने का समय चाहिए।", "Answered": "समय क्या है?", "Escalated": "किसी से बात करनी है।",
+      "Voicemail": "आप जिस व्यक्ति को कॉल कर रहे हैं, वह अभी उपलब्ध नहीं है। कृपया बीप के बाद संदेश छोड़ें।", "Opted out": "कृपया मुझे दोबारा फोन मत कीजिए।", "Data deletion": "कृपया मेरी जानकारी अपने रिकॉर्ड से हटा दीजिए।"},
+    "Marathi": {"Callback": "मला नंतर फोन कराल का?", "Booked": "मला भेट ठरवायची आहे.", "Answered": "वेळ काय आहे?", "Escalated": "प्रतिनिधीशी बोलायचे आहे.",
+      "Voicemail": "आपण ज्या व्यक्तीला कॉल करत आहात, ती सध्या उपलब्ध नाही. कृपया बीपनंतर संदेश ठेवा.", "Opted out": "कृपया मला पुन्हा फोन करू नका.", "Data deletion": "कृपया माझी माहिती तुमच्या नोंदींमधून काढून टाका."}
   }
 }

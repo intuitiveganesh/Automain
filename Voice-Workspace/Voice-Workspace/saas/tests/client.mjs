@@ -422,6 +422,34 @@ try {
     await click('logout');
     await send({email:'owner@example.test',password});
     assert.equal(app.state().balance.remaining,17636);
+    // Calling rules: protected staff numbers only ever shown masked, and a deletion request marked done by hand.
+    await click('go:7');
+    assert(el('workspace').innerHTML.includes('Protected staff numbers') && el('workspace').innerHTML.includes('Live calls stay off until at least one is listed'));
+    await click('protectedNumbers');
+    assert(el('box').innerHTML.includes('No protected numbers yet'));
+    await send({phone:'0000088888'});
+    assert.equal(el('toast').textContent,'Enter the number with its country code, like +91 and 10 digits');
+    await send({phone:'+91 00000 88888',newlabel:'<Desk>'});
+    assert.equal(el('toast').textContent,'Protected numbers saved');
+    await click('protectedNumbers');
+    assert(el('box').innerHTML.includes('<legend>+91••••••8888</legend>') && el('box').innerHTML.includes('value="&lt;Desk&gt;"') && !el('box').innerHTML.includes('0000088888'));
+    await send({'label:0':'Desk'});  // the saved number is kept by its id
+    await click('protectedNumbers');
+    assert(el('box').innerHTML.includes('value="Desk"') && el('box').innerHTML.includes('Remove +91••••••8888'));
+    await click('close');
+    await click('go:2');
+    await click('test');
+    await send({agent:'0',lead:'0',language:'0',outcome:String(Object.keys(app.state().solution.outcomes).indexOf('Data deletion'))});
+    assert.equal(app.state().leads[0].dnc,1);
+    await click('go:7');
+    await click('deletionRequests');
+    assert(el('box').innerHTML.includes('The app does not delete data for you') && el('box').innerHTML.includes('&lt;Sample&gt;'));
+    const request=el('box').innerHTML.match(/data-action="deletionDone:([0-9a-f]{24})"/)[1];
+    await click('deletionDone:'+request);
+    assert(el('box').innerHTML.includes('this only records that the request is complete'));
+    await send();
+    assert.equal(el('toast').textContent,'Deletion request marked done');
+    assert(el('box').innerHTML.includes('No open requests') && el('box').innerHTML.includes('Marked done'));
     console.log('All eight views, forms, campaign, task, job retry, payment, two-factor, password and session persistence passed');
 }finally{
     if(server.exitCode===null&&server.pid){const finished=once(server,'exit'); server.kill(); await finished}

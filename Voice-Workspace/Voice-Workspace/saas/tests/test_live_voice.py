@@ -14,6 +14,7 @@ import connectors
 import core
 
 NUMBER, OTHER, NEW = "+910000012345", "+910000054321", "+910000077777"
+STAFF = "+910000099999"
 ACCEPTED = {"tenant_id": "sandbox", "test": False, "channel": "pstn", "call_id": "c_live1", "state": "queued"}
 
 
@@ -30,6 +31,10 @@ class Live(Base):
         self.agent = self.state()["agents"][0]["id"]
         self.lead_id = self.lead("Sample", "l-1", phone=NUMBER)
         self.serial = 0
+        # Live campaigns need at least one protected staff number (fail-safe); this one is never a lead's.
+        r = self.client.put(self.url + "/protected-numbers", json={"numbers": [{"phone": STAFF, "label": "Desk"}]},
+                            headers={"Idempotency-Key": "protected"})
+        self.assertEqual(r.status_code, 200, r.text)
 
     def state(self):
         return self.client.get(self.url).json()
@@ -291,7 +296,7 @@ class Outbound(Live):
                 post.reset_mock()
                 post.side_effect = failure if isinstance(failure, Exception) else None
                 post.return_value = failure
-                lead = self.lead("L", "lr-%d" % n, phone=NUMBER)
+                lead = self.lead("L", "lr-%d" % n, phone="+9100000200%02d" % n)  # one person each
                 campaign = self.campaign([lead], key="c%d" % n)
                 self.assertEqual(self.start(campaign, "r%d" % n).status_code, 200)
                 self.assertEqual(self.audience(campaign), {lead: "review"})
@@ -361,7 +366,8 @@ class Outbound(Live):
             self.client.put(self.url + "/settings", json={"actions": [], "paused": False})
             with core.tx() as db:
                 db.execute("DELETE FROM do_not_contact")
-                db.execute("UPDATE live_audience SET state='done'")
+                # The leads are reused: move these attempts past the gap between attempts (guard.SPACING).
+                db.execute("UPDATE live_audience SET state='done',updated=updated-14400")
 
 
 @patch("live.httpx.post")
@@ -381,7 +387,7 @@ class Unreached(Live):
 
     def test_each_reason_marks_the_row_unreached_without_a_call_or_debit(self, post):
         for n, reason in enumerate(("no_answer", "busy", "failed", "cancelled")):
-            lead = self.lead("L", "lf-%d" % n, phone=NUMBER)
+            lead = self.lead("L", "lf-%d" % n, phone="+9100000300%02d" % n)  # one person each
             campaign, intent = self.dial(post, [lead], key=str(n))
             r = self.deliver(self.failed(intent, reason))
             self.assertEqual(r.json(), {"received": "evt_f%d" % self.serial, "intent": intent, "reason": reason})
@@ -514,7 +520,7 @@ class Resolve(Live):
 
     def review(self, post, ref="l-r", key="c"):
         post.side_effect = httpx.ReadTimeout("timeout")
-        lead = self.lead("Review", ref, phone=NUMBER)
+        lead = self.lead("Review", ref, phone="+9100000400%02d" % len(self.query("SELECT 1 FROM leads")))  # one person each
         campaign = self.campaign([lead], key=key)
         self.assertEqual(self.start(campaign, "r" + key).status_code, 200)
         self.assertEqual(self.audience(campaign), {lead: "review"})

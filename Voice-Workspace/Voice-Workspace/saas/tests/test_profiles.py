@@ -231,7 +231,7 @@ class Seeding(Profiles):
         self.assertEqual(draft["handoff"], {"enabled": True, "hours": {"start": 10, "end": 19}, "announce": False})
         self.assertEqual(draft["models"]["llm"][0], "openai:gpt-mini")
         self.assertEqual(draft["languages"], ["English", "Marathi", "Hindi"])
-        self.assertEqual(draft["outcomes"], ["Callback", "Booked", "Answered", "Escalated"])
+        self.assertEqual(draft["outcomes"], ["Callback", "Booked", "Answered", "Escalated", "Voicemail", "Opted out", "Data deletion"])
         self.assertIn("A counsellor will confirm.", draft["prompt"]["static"])
         self.assertNotIn(STAFF, json.dumps(draft))
         self.assertEqual(profiles.LIMITS, draft["limits"])

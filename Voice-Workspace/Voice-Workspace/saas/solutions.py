@@ -18,7 +18,10 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from core import PREFIX, ROOT, Input, Label, Text, audit, member, require, signed_in, tx
 
 router = APIRouter()
-BUILT_IN = ("Callback", "Booked", "Answered", "Escalated")
+# Compliance outcomes (W4): calls end in them and they trigger do-not-contact or a deletion request, so they can
+# never be removed. Workspaces saved before they existed gain them from the catalog in resolve().
+COMPLIANCE = ("Voicemail", "Opted out", "Data deletion")
+BUILT_IN = ("Callback", "Booked", "Answered", "Escalated") + COMPLIANCE
 GENERIC_PROMPT = "I have a question for your team."
 Ident = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")]
 Line = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
@@ -198,7 +201,10 @@ def resolve(db, space):
     if not known:
         data["pack"], data["pack_name"] = stored, "General (pack unavailable)"
     config = json.loads(row["config"]) if row else {}
+    catalog_outcomes = data["outcomes"]
     data.update({k: config[k] for k in ("languages", "outcomes") if k in config})
+    for name in COMPLIANCE:
+        data["outcomes"].setdefault(name, catalog_outcomes[name])
     data["version"] = row["version"] if row else 0
     del data["plans"]  # prices are owner-only; owners get them as the snapshot's catalog
     return data
@@ -270,7 +276,8 @@ class OutcomeEdit(Input):
 
 class SolutionEdit(Input):
     languages: list[Label] = Field(min_length=1, max_length=20)
-    outcomes: dict[Label, OutcomeEdit] = Field(min_length=1, max_length=20)
+    # 20 of the workspace's own plus the compliance outcomes, which catalogs saved before them gain on load.
+    outcomes: dict[Label, OutcomeEdit] = Field(min_length=1, max_length=20 + len(COMPLIANCE))
     version: int = Field(ge=0)
 
 

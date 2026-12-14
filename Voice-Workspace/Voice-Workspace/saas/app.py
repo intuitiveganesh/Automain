@@ -15,6 +15,7 @@ import business
 import automation
 import connectors
 import cp_tools
+import guard
 import inbox
 import limits
 import live
@@ -99,5 +100,6 @@ app.include_router(profiles.router)
 app.include_router(ops.router)
 app.include_router(cp_tools.router)
 app.include_router(whatsapp.router)
+app.include_router(guard.router)
 app.mount("/", StaticFiles(directory=core.ROOT / "static", html=True), name="web")
 

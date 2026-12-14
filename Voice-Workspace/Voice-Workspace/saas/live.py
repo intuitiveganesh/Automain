@@ -23,6 +23,7 @@ import business
 import connectors
 import ops
 import profiles
+import guard
 import solutions
 from automation import IST
 from core import PREFIX, Input, audit, do_not_contact, member, now, once, one, phone, record, require, rows, tx, uid
@@ -331,18 +332,25 @@ def prepare(db, space, campaign):
     ws = one(db, "SELECT * FROM spaces WHERE id=?", space)
     require(not ws["paused"] and not db.execute("SELECT 1 FROM holds WHERE space=?", (space,)).fetchone(),
             "Workspace paused", 409)
+    guard.require_protected(db, space)
     agent = record(db, "agents", space, campaign["agent"])
     require(json.loads(agent["config"])["active"], "Campaign needs an active agent and opt-in", 403)
+    # Every queued lead (at most 100): leads waiting for the gap between attempts do not use up the batch of ten.
     audience = rows(db, """SELECT a.lead,l.voice FROM audience a JOIN leads l ON l.space=a.space AND l.id=a.lead
-                        WHERE a.space=? AND a.campaign=? AND a.state='queued' ORDER BY a.rowid LIMIT 10""",
+                        WHERE a.space=? AND a.campaign=? AND a.state='queued' ORDER BY a.rowid""",
                     space, campaign["id"])
     balance = billing.funds(db, space)["remaining"]
     in_flight = held(db, space)
-    intents = []
+    intents, taken = [], 0
     for person in audience:
+        if taken == 10:
+            break
         lead, number = person["lead"], phone(db, space, person["lead"])
         reason = ("no_opt_in" if not person["voice"] else "do_not_contact" if do_not_contact(db, space, lead)
-                  else "no_phone" if not number else None)
+                  else "no_phone" if not number else guard.block_reason(db, space, lead, number))
+        if reason == "spacing":  # stays queued for a later run
+            continue
+        taken += 1
         if not reason and balance < MINUTE * (in_flight + 1):
             # Nothing dialled yet: refuse the batch like a practice run. Otherwise leave the rest queued.
             require(intents, "Insufficient time or expired plan", 402)
@@ -379,6 +387,8 @@ def stop_reason(db, space, campaign, item):
         return "no_opt_in"
     if do_not_contact(db, space, item["lead"]):
         return "do_not_contact"
+    if guard.protected(db, space, item["to"]):  # listed after this batch was prepared
+        return "protected"
     if phone(db, space, item["lead"]) != item["to"]:
         return "phone_changed"
     try:

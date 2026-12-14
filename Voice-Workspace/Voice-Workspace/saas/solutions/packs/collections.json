@@ -15,11 +15,14 @@
   ],
   "calling_hours": {"start": 8, "end": 19},
   "prompts": {
-    "English": {"Promise to pay": "I will pay by Friday.", "Payment made": "I already paid yesterday.",
+    "English": {"Opted out": "Do not call me about this payment again.", "Data deletion": "Delete my phone number and details from your records.",
+                "Promise to pay": "I will pay by Friday.", "Payment made": "I already paid yesterday.",
                 "Dispute": "I do not agree with this amount.", "Hardship": "I lost my job and cannot pay right now."},
-    "Hindi": {"Promise to pay": "मैं शुक्रवार तक भुगतान कर दूँगा।", "Payment made": "मैंने कल ही भुगतान कर दिया है।",
+    "Hindi": {"Opted out": "इस भुगतान के बारे में मुझे दोबारा फोन मत कीजिए।", "Data deletion": "मेरा फोन नंबर और जानकारी अपने रिकॉर्ड से हटा दीजिए।",
+              "Promise to pay": "मैं शुक्रवार तक भुगतान कर दूँगा।", "Payment made": "मैंने कल ही भुगतान कर दिया है।",
               "Dispute": "मैं इस रकम से सहमत नहीं हूँ।", "Hardship": "मेरी नौकरी चली गई है, अभी भुगतान नहीं कर सकता।"},
-    "Marathi": {"Promise to pay": "मी शुक्रवारपर्यंत पैसे भरतो.", "Payment made": "मी कालच पैसे भरले आहेत.",
+    "Marathi": {"Opted out": "या पेमेंटबद्दल मला पुन्हा फोन करू नका.", "Data deletion": "माझा फोन नंबर आणि माहिती तुमच्या नोंदींमधून काढून टाका.",
+                "Promise to pay": "मी शुक्रवारपर्यंत पैसे भरतो.", "Payment made": "मी कालच पैसे भरले आहेत.",
                 "Dispute": "मला ही रक्कम मान्य नाही.", "Hardship": "माझी नोकरी गेली आहे, आत्ता पैसे भरू शकत नाही."}
   },
   "sample_leads": [

@@ -16,11 +16,14 @@
      "answer": "Thank you. A sales advisor is available whenever you need details."}
   ],
   "prompts": {
-    "English": {"Site visit": "Can I visit the project this weekend?", "Quotation requested": "Please send me the price for a 2 BHK.",
+    "English": {"Opted out": "I am not looking for property. Please do not call again.", "Data deletion": "Please remove my number and details from your list.",
+                "Site visit": "Can I visit the project this weekend?", "Quotation requested": "Please send me the price for a 2 BHK.",
                 "Not interested": "I am not looking right now, thank you."},
-    "Hindi": {"Site visit": "क्या मैं इस वीकेंड प्रोजेक्ट देखने आ सकता हूँ?", "Quotation requested": "कृपया 2 BHK की कीमत भेज दीजिए।",
+    "Hindi": {"Opted out": "मुझे प्रॉपर्टी नहीं चाहिए। कृपया दोबारा फोन मत कीजिए।", "Data deletion": "कृपया अपनी सूची से मेरा नंबर और जानकारी हटा दीजिए।",
+              "Site visit": "क्या मैं इस वीकेंड प्रोजेक्ट देखने आ सकता हूँ?", "Quotation requested": "कृपया 2 BHK की कीमत भेज दीजिए।",
               "Not interested": "अभी मुझे घर नहीं चाहिए, धन्यवाद।"},
-    "Marathi": {"Site visit": "या आठवड्याच्या शेवटी प्रकल्प पाहायला येऊ शकतो का?", "Quotation requested": "कृपया 2 BHK ची किंमत पाठवा.",
+    "Marathi": {"Opted out": "मला प्रॉपर्टी नको आहे. कृपया पुन्हा फोन करू नका.", "Data deletion": "कृपया तुमच्या यादीतून माझा नंबर आणि माहिती काढून टाका.",
+                "Site visit": "या आठवड्याच्या शेवटी प्रकल्प पाहायला येऊ शकतो का?", "Quotation requested": "कृपया 2 BHK ची किंमत पाठवा.",
                 "Not interested": "सध्या मला घर नको आहे, धन्यवाद."}
   },
   "sample_leads": [

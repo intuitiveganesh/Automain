@@ -13,11 +13,14 @@
      "answer": "The front desk will confirm this for you. For a medical emergency, please call 112 or go to the nearest hospital."}
   ],
   "prompts": {
-    "English": {"Rescheduled": "Can I move my appointment to another day?", "Report enquiry": "Are my test reports ready?",
+    "English": {"Opted out": "Please stop calling me about appointments.", "Data deletion": "Please remove my details from your clinic's contact list.",
+                "Rescheduled": "Can I move my appointment to another day?", "Report enquiry": "Are my test reports ready?",
                 "Urgent symptoms": "My fever is not going down and I need to speak to the doctor."},
-    "Hindi": {"Rescheduled": "क्या मैं अपना अपॉइंटमेंट किसी और दिन कर सकता हूँ?", "Report enquiry": "क्या मेरी जाँच की रिपोर्ट तैयार है?",
+    "Hindi": {"Opted out": "कृपया अपॉइंटमेंट के लिए मुझे फोन मत कीजिए।", "Data deletion": "कृपया अपनी क्लिनिक की सूची से मेरी जानकारी हटा दीजिए।",
+              "Rescheduled": "क्या मैं अपना अपॉइंटमेंट किसी और दिन कर सकता हूँ?", "Report enquiry": "क्या मेरी जाँच की रिपोर्ट तैयार है?",
               "Urgent symptoms": "मेरा बुखार कम नहीं हो रहा, डॉक्टर से बात करनी है।"},
-    "Marathi": {"Rescheduled": "माझी अपॉइंटमेंट दुसऱ्या कोणत्या दिवशी हलवता येईल का?", "Report enquiry": "माझे तपासणी अहवाल तयार आहेत का?",
+    "Marathi": {"Opted out": "कृपया अपॉइंटमेंटसाठी मला फोन करू नका.", "Data deletion": "कृपया तुमच्या क्लिनिकच्या यादीतून माझी माहिती काढून टाका.",
+                "Rescheduled": "माझी अपॉइंटमेंट दुसऱ्या कोणत्या दिवशी हलवता येईल का?", "Report enquiry": "माझे तपासणी अहवाल तयार आहेत का?",
                 "Urgent symptoms": "माझा ताप कमी होत नाही, डॉक्टरांशी बोलायचे आहे."}
   },
   "sample_leads": [

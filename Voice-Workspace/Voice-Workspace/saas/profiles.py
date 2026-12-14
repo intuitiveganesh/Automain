@@ -74,7 +74,7 @@ class Profile(Input):
     handoff: Handoff
     limits: Limits
     facts: list[Line] = Field(default=[], max_length=20)
-    outcomes: list[Label] = Field(min_length=1, max_length=20)
+    outcomes: list[Label] = Field(min_length=1, max_length=20 + len(solutions.COMPLIANCE))
 
 
 class Draft(Input):
@@ -132,7 +132,7 @@ def seed(db, space, agent, actor):
                    "tts": "sarvam", "cache": True},
         "handoff": {"enabled": transfer is not None, "hours": hours, "announce": bool(transfer["announce"]) if transfer else True},
         "limits": LIMITS, "facts": [f for f in facts if len(f) <= 300][:20],
-        "outcomes": list(solution["outcomes"])[:20]})
+        "outcomes": list(solution["outcomes"])})
     row = {"space": space, "agent": agent, "stage": "draft", "revision": 1, "profile": profile.model_dump_json(),
            "actor": actor, "updated": now()}
     db.execute("INSERT INTO agent_profiles VALUES(:space,:agent,:stage,:revision,:profile,:actor,:updated)", row)
