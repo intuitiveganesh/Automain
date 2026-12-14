@@ -244,6 +244,10 @@ class LiveKitChannel:
             except queue.Empty:
                 break
 
+    def left(self):
+        """Set by listen() or play() once a participant_disconnected (or the room's disconnect) was seen."""
+        return self.gone
+
     def close(self):
         try:
             self.run(self.room.disconnect(), timeout=10)

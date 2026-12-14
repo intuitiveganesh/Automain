@@ -595,6 +595,71 @@ class Transfers(Base):
         self.assertEqual((self.telephony.bridged, self.telephony.dropped), ([], [ident]))
         self.assertNotIn(ident + "-staff", self.media.played)
 
+    def test_staff_who_hang_up_first_end_the_call_without_dead_air(self):
+        self.clock.step = 1.0  # every clock read is a second, so a wait until the time limit would show
+
+        def bridge(call_id, room, to_room):  # staff talk for 30 s and hang up; the caller stays on
+            self.telephony.bridged.append(call_id)
+            self.clock.now += 30
+        self.telephony.transfer = bridge
+        data, ident = self.escalated()
+        self.assertTrue(data["transfer"]["connected"])
+        self.assertTrue(30 <= data["transfer"]["seconds"] < 40, data)
+        self.assertLess(data["seconds"], 60)  # not the 600 s time limit
+        self.assertEqual(self.waits, [])
+        self.assertEqual(self.telephony.hung, ["fake-" + ident])  # the engine hung up the caller
+        self.assertEqual(self.telephony.dropped, [ident])
+        self.assertNotIn(agent.HANDOFF["English"], self.said({"data": data}))  # no promise after a conversation
+
+    def test_a_caller_already_gone_is_never_connected_or_staff_rung(self):
+        transcribe, speak = self.speech.transcribe, self.speech.speak
+
+        def heard(audio, language):  # the caller hangs up right after the words that escalate
+            text = transcribe(audio, language)
+            if "refund" in text:
+                self.engine.hung_up(self.telephony.placed[-1], "completed")
+            return text
+        self.speech.transcribe = heard
+        data, _ = self.escalated(idempotency_key="k1")
+        self.assertNotIn("transfer", data)
+        self.assertNotIn(agent.CONNECTING["English"], self.said({"data": data}))
+        self.speech.transcribe = transcribe
+
+        def line(text, language):  # the caller hangs up during the connecting line
+            if text == agent.CONNECTING["English"]:
+                self.engine.hung_up(self.telephony.placed[-1], "completed")
+            return speak(text, language)
+        self.speech.speak = line
+        data, _ = self.escalated(idempotency_key="k2")
+        self.assertEqual(data["transfer"], {"attempted": False, "connected": False, "seconds": 0})
+        self.assertEqual(self.said({"data": data})[-1], agent.CONNECTING["English"])
+        self.assertEqual(self.telephony.staff, [])
+
+    def test_hold_audio_failing_while_staff_ring_still_drops_a_late_answer(self):
+        order, connect, drop = [], self.media.connect, self.telephony.drop_staff
+
+        def dial(call_id, to, room, ring_timeout):
+            time.sleep(0.1)
+            order.append("answered")
+            return "answered"
+
+        def broken_hold(room):
+            channel = connect(room)
+            play = channel.play
+
+            def hold(audio):
+                if audio == service.HOLD:
+                    raise RuntimeError("media gone")
+                play(audio)
+            channel.play = hold
+            return channel
+        self.telephony.dial_staff, self.media.connect = dial, broken_hold
+        self.telephony.drop_staff = lambda *args: (order.append("dropped"), drop(*args))
+        data, _ = self.escalated()
+        time.sleep(0.2)  # a worker still ringing would answer now
+        self.assertEqual(order, ["answered", "dropped"])
+        self.assertFalse(data["transfer"]["connected"])
+
     def test_without_announce_the_staff_member_hears_no_summary(self):
         data, ident = self.escalated(transfer=TRANSFER | {"announce": False})
         self.assertTrue(data["transfer"]["connected"])
@@ -663,6 +728,9 @@ class Transfers(Base):
         self.assertEqual(agent.summary("English", "No approved answer matched", []),
                          "Call transfer from the AI assistant. Caller name not known. Language: English. "
                          "Reason: No approved answer matched.")
+
+    def test_the_example_profile_turns_on_no_transfer(self):
+        self.assertNotIn("transfer", PROFILE_BASE)  # copied as is, it must not ring anyone
 
     def test_ring_timeout_setting(self):
         self.assertEqual(config.load(self.env).ring_seconds, 25)

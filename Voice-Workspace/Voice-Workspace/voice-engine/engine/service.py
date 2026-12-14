@@ -195,14 +195,13 @@ class Engine:
                                         brain_answers=self.settings.brain_answers,
                                         transfer=lambda reason, transcript, say: self.transfer(
                                             row, channel, reason, transcript, say))
+                if result.transfer and result.transfer["connected"]:
+                    self.bridged(row, channel, result.transfer)
             finally:
-                channel.close()  # after a bridge the agent leaves; caller and staff stay in the room
+                channel.close()
         except Exception as error:  # media never connected
             log.warning("call %s media failed: %s", ident, type(error).__name__)
             result = agent.Result(reason="Media failed: " + type(error).__name__, ended="error")
-        if result.transfer and result.transfer["connected"]:  # wait for the end, within the call's time limit
-            while ident not in self.ended and self.clock() < row["answered"] + self.settings.max_seconds:
-                self.sleep(1)
         provider = self.store.call(ident)["provider"]
         if ident not in self.ended and provider:
             try:
@@ -222,6 +221,18 @@ class Engine:
             found = db.execute("SELECT config FROM transfers WHERE call=?", (row["id"],)).fetchone()
         return json.loads(found["config"]) if found else None
 
+    def bridged(self, row, channel, tried):
+        """After the bridge the agent stays in the room and says nothing, until the caller hangs up, someone leaves
+        the room or the call's time limit. When staff leave first the caller is then hung up (by the caller's
+        normal end of call in converse), with no call-back promise: they have just spoken to the team."""
+        ident = row["id"]
+        while ident not in self.ended and self.clock() < row["answered"] + self.settings.max_seconds:
+            channel.listen(1)  # what caller and staff say is not heard or kept
+            if channel.left():
+                log.info("call %s: a party left after the transfer", ident)
+                break
+        tried["until"] = self.clock()  # the staff leg ends here
+
     def transfer(self, row, channel, reason, transcript, say):
         """On escalation: tell the caller they are being connected, hold, ring the staff number, brief whoever
         answers with agent.summary() (when `announce`) and bridge. None when there is no transfer to try: none
@@ -235,10 +246,14 @@ class Engine:
             log.warning("call %s transfer skipped: staff number outside the allowed prefixes", ident)
             return None
         hour = int(self.clock() + IST) // 3600 % 24
-        if not config["hours"]["start"] <= hour < config["hours"]["end"]:
-            return None
+        if not config["hours"]["start"] <= hour < config["hours"]["end"] or ident in self.ended:
+            return None  # outside its hours, or the caller has already gone
         say(agent.CONNECTING.get(row["language"], agent.CONNECTING["English"]))
-        room, tried, status = ident + "-staff", {"attempted": True, "connected": False, "since": None}, "error"
+        room, tried, status = ident + "-staff", {"attempted": False, "connected": False, "since": None}, "error"
+        if ident in self.ended:  # gone during the connecting line: nobody to connect
+            log.info("call %s transfer not tried: caller gone", ident)
+            return tried
+        tried["attempted"] = True
         try:
             self.media.create_room(room)
             status = self.ring(ident, channel, config["number"], room)
@@ -270,10 +285,12 @@ class Engine:
                 done["error"] = error
         worker = threading.Thread(target=dial, daemon=True)
         worker.start()
-        channel.play(HOLD)
-        while worker.is_alive() and ident not in self.ended:
+        try:
             channel.play(HOLD)
-        worker.join()
+            while worker.is_alive() and ident not in self.ended:
+                channel.play(HOLD)
+        finally:
+            worker.join()  # even when hold audio fails, so a leg answered late is still there to drop
         if "error" in done:
             raise done["error"]
         return done["status"]
@@ -292,8 +309,9 @@ class Engine:
                 "language": row["language"], "outcome": result.outcome, "transcript": fit(result.transcript),
                 "seconds": seconds, "started_at": int(row["answered"]), "intent_id": row["intent"]}
         if tried := result.transfer:  # staff leg seconds, from the staff answer to the end; not billed separately
-            data["transfer"] = {"attempted": True, "connected": tried["connected"],
-                                "seconds": min(86400, math.ceil(end - tried["since"])) if tried["since"] else 0}
+            data["transfer"] = {"attempted": tried["attempted"], "connected": tried["connected"],
+                                "seconds": min(86400, math.ceil(tried.get("until", end) - tried["since"]))
+                                if tried["since"] else 0}
         self.close(ident, ["live"], "completed", "call.completed", data,
                    outcome=result.outcome, reason=result.reason, ended=end, seconds=seconds)
         self.ended.discard(ident)

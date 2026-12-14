@@ -31,6 +31,9 @@ class Channel(Protocol):
 
     def play(self, audio: bytes) -> None: ...
 
+    def left(self) -> bool:
+        """True once someone else in the room has left it (after a warm transfer: staff or caller)."""
+
     def close(self) -> None: ...
 
 
@@ -99,6 +102,9 @@ class FakeChannel:
 
     def play(self, audio):
         self.played.append(audio)
+
+    def left(self):  # a scripted caller leaves when the script is over
+        return not self.turns
 
     def close(self):
         pass
