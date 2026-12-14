@@ -113,7 +113,9 @@ class Solutions(Base):
 
     def test_bad_pack_stops_loading(self):
         for bad in ({**PACK, "id": "other"}, {**PACK, "outcomes": {"X": {"next": "", "due": -1}}},
-                    {**PACK, "sample_leads": PACK["sample_leads"] * 2}, {**PACK, "unknown": 1}):
+                    {**PACK, "sample_leads": PACK["sample_leads"] * 2}, {**PACK, "unknown": 1},
+                    {**PACK, "languages": [f"L{i}" for i in range(18)]},
+                    {**PACK, "outcomes": {f"O{i}": {"next": "", "due": 0} for i in range(17)}}):
             (self.dir / "packs" / "clinic.json").write_text(json.dumps(bad), encoding="utf-8")
             solutions._load.cache_clear()
             with self.assertRaises(RuntimeError):

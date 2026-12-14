@@ -106,6 +106,9 @@ def _load(path):
             pack = Pack.model_validate_json(file.read_text(encoding="utf-8"))
             if pack.id != file.stem or pack.id == "default":
                 raise ValueError(f"pack id must match its file name and not be 'default': {file.name}")
+            # Owners edit the merged lists, so they must fit the editor's limits.
+            if len(set(base.languages) | set(pack.languages)) > 20 or len(base.outcomes | pack.outcomes) > 20:
+                raise ValueError(f"pack makes more than 20 languages or outcomes: {file.name}")
             packs[pack.id] = pack
     except (OSError, ValidationError, ValueError) as exc:
         raise RuntimeError(f"Invalid solution catalog in {root}: {exc}") from exc
