@@ -1,0 +1,117 @@
+"""Provider interfaces and their fakes. Fakes never touch a network, a phone or a vendor account; the real
+adapters are in real.py."""
+from typing import Protocol
+
+
+class Telephony(Protocol):
+    def place_call(self, call_id: str, to: str, answer_url: str, hangup_url: str, time_limit: int) -> str:
+        """Dial `to`; returns the provider's id. Answer and hang-up arrive later through the engine."""
+
+    def hang_up(self, provider_id: str) -> None: ...
+
+    def verify(self, url: str, headers) -> bool:
+        """Whether a webhook request to `url` carries the provider's valid signature."""
+
+
+class Channel(Protocol):
+    def listen(self, timeout: float) -> bytes | None:
+        """One caller turn as WAV audio, or None after `timeout` of silence or when the caller has gone."""
+
+    def play(self, audio: bytes) -> None: ...
+
+    def close(self) -> None: ...
+
+
+class Media(Protocol):
+    def create_room(self, room: str) -> None: ...
+
+    def sip_uri(self, room: str) -> str:
+        """Where the telephony provider sends the answered call so it joins `room`."""
+
+    def connect(self, room: str) -> Channel: ...
+
+
+class Speech(Protocol):
+    def transcribe(self, audio: bytes, language: str) -> str: ...
+
+    def speak(self, text: str, language: str) -> bytes: ...
+
+
+class Brain(Protocol):
+    def chat(self, system: str, turns: list[dict]) -> str:
+        """The model's reply. `turns` alternate {"role": "user" or "assistant", "text": ...}, starting with user."""
+
+
+class FakeTelephony:
+    """Answers every call unless `results` gives another Plivo CallStatus (busy, no-answer, failed, cancel) for
+    the number. Never dials. Takes no webhooks: it tells the engine directly."""
+
+    def __init__(self, results=None):
+        self.results, self.placed, self.hung, self.engine = results or {}, [], [], None
+
+    def place_call(self, call_id, to, answer_url, hangup_url, time_limit):
+        self.placed.append(call_id)
+        status = self.results.get(to, "answered")
+        if status == "answered":
+            self.engine.spawn(lambda: self.engine.answered(call_id, "fake-" + call_id))
+        else:
+            self.engine.spawn(lambda: self.engine.hung_up(call_id, status))
+        return "fake-" + call_id
+
+    def hang_up(self, provider_id):
+        self.hung.append(provider_id)
+
+    def verify(self, url, headers):
+        return False
+
+
+class FakeChannel:
+    def __init__(self, turns, played):
+        self.turns, self.played = turns, played
+
+    def listen(self, timeout):
+        return self.turns.pop(0) if self.turns else None
+
+    def play(self, audio):
+        self.played.append(audio)
+
+    def close(self):
+        pass
+
+
+class FakeMedia:
+    """A scripted caller: every room hears the current script, a list of caller turns (text, or None for
+    silence). FakeSpeech turns the text into 'audio' and back."""
+
+    def __init__(self, script=("What are the fees?", "Thank you, bye")):
+        self.script, self.rooms, self.played = list(script), [], {}
+
+    def create_room(self, room):
+        self.rooms.append(room)
+
+    def sip_uri(self, room):
+        return "sip:" + room + "@fake.invalid"
+
+    def connect(self, room):
+        turns = [None if t is None else t.encode() for t in self.script]
+        return FakeChannel(turns, self.played.setdefault(room, []))
+
+
+class FakeSpeech:
+    def transcribe(self, audio, language):
+        return audio.decode()
+
+    def speak(self, text, language):
+        return text.encode()
+
+
+class FakeBrain:
+    """Replies with `reply(system, turns)`. By default it hands over on any question and suggests Callback."""
+
+    def __init__(self, reply=None):
+        self.calls = []
+        self.reply = reply or (lambda system, turns: "Callback" if system.startswith("Classify") else "HANDOFF")
+
+    def chat(self, system, turns):
+        self.calls.append((system, turns))
+        return self.reply(system, turns)
