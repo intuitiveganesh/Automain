@@ -56,6 +56,8 @@ For private staging behind a TLS reverse proxy set `VOICE_HTTPS=1` and `VOICE_OR
 
 Languages, call outcomes, actions, plans and agent templates are data, not code. `solutions/default.json` holds the general catalog. Each file in `solutions/packs/<id>.json` adds an industry: extra languages, extra or changed outcomes (next step, due offset in seconds, priority flag), agent templates, practice prompts and fictional sample leads. A pack cannot add actions, which need delivery code, or change plans, which carry prices. The server validates every catalog file at startup and refuses to start on a bad one. `VOICE_SOLUTIONS` points at an alternate catalog folder.
 
+Campaign calls run only inside the catalog's calling hours in IST: 9:00–21:00 by default (TRAI telemarketing hours) and 8:00–19:00 for the payment-reminders pack (RBI recovery-call hours). A pack can set its own window. Outside it, running a campaign batch returns 409. `VOICE_CALLING_HOURS=start-end` overrides the window for every workspace, for operator testing only.
+
 An owner picks an industry when creating a workspace and can later edit its languages and outcomes under Settings. The four built-in outcomes stay because calls and campaigns use them. Edits are version-checked. Existing calls keep their recorded language and outcome.
 
 ## Approved answers and escalation

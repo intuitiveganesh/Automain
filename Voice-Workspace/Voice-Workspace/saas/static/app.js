@@ -386,6 +386,7 @@ function settings(){
         ${card(`<div class="row"><h2>Languages and outcomes</h2>${owner()?btn('Edit','solution','link'):''}</div>
         <p class="sub">Industry · ${esc(t.solution.pack_name)}</p>
         <div class="line sp">${languages().map(l=>pill(l)).join('')}</div>
+        ${item('Campaign calling hours',t.solution.calling_hours.start+':00–'+t.solution.calling_hours.end+':00 IST','')}
         ${Object.entries(t.solution.outcomes).map(([n,o])=>item(n,o.next?o.next+' · '+(o.due?'due in '+o.due/3600+' h':'due now'):'No follow-up task',o.priority?pill('Priority','red'):'')).join('')}`)}
         ${card(`<div class="row"><h2>Members</h2>${owner()?btn('Invite staff','invite','link',11):''}</div>`+t.members.map(m=>
             item(m.name,m.role,owner()&&m.role==='staff'?btn('Revoke','revoke:'+m.id,'link'):av(m.name))).join(''))}</div>

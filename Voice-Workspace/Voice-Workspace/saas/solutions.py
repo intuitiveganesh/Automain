@@ -56,6 +56,18 @@ class SampleLead(Strict):
 Prompts = dict[Label, dict[Label, Line]]
 
 
+class Hours(Strict):
+    """Outbound calling window in IST, start inclusive, end exclusive."""
+    start: int = Field(ge=0, le=23)
+    end: int = Field(ge=1, le=24)
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if self.start >= self.end:
+            raise ValueError("calling hours must start before they end")
+        return self
+
+
 class Catalog(Strict):
     languages: list[Label] = Field(min_length=1, max_length=20)
     outcomes: dict[Label, Outcome] = Field(min_length=1, max_length=20)
@@ -63,6 +75,7 @@ class Catalog(Strict):
     plans: dict[Label, Plan] = Field(min_length=1)
     templates: list[Template] = Field(min_length=1, max_length=50)
     prompts: Prompts
+    calling_hours: Hours
 
     @model_validator(mode="after")
     def complete(self):
@@ -81,6 +94,7 @@ class Pack(Strict):
     outcomes: dict[Label, Outcome] = Field(default={}, max_length=20)
     templates: list[Template] = Field(default=[], max_length=50)
     prompts: Prompts = {}
+    calling_hours: Hours | None = None
     sample_leads: list[SampleLead] = Field(default=[], max_length=50)
 
     @model_validator(mode="after")
@@ -142,6 +156,8 @@ def merged(ident="default"):
         data["templates"] += extra.model_dump()["templates"]
         for lang, lines in extra.prompts.items():
             data["prompts"].setdefault(lang, {}).update(lines)
+        if extra.calling_hours:
+            data["calling_hours"] = extra.calling_hours.model_dump()
     data["pack"], data["pack_name"] = ident, extra.name if extra else "General"
     return data
 
@@ -178,6 +194,21 @@ def check(db, space, kind, value):
     data = resolve(db, space)
     require(value in data[KINDS[kind]], "Unsupported " + kind, 422)
     return data
+
+
+def check_calling_hours(data, at):
+    """Campaign calls only inside the workspace's IST window. VOICE_CALLING_HOURS=start-end overrides it for
+    every workspace, for operator testing; a malformed value is refused rather than ignored."""
+    hours = data["calling_hours"]
+    if override := os.getenv("VOICE_CALLING_HOURS"):
+        try:
+            start, end = override.split("-")
+            hours = Hours(start=int(start), end=int(end)).model_dump()
+        except ValueError as exc:
+            raise RuntimeError("VOICE_CALLING_HOURS must look like 9-21") from exc
+    hour = ((at + 19800) // 3600) % 24
+    require(hours["start"] <= hour < hours["end"],
+            f"Outside calling hours ({hours['start']}:00–{hours['end']}:00 IST). Try again within them.", 409)
 
 
 def prompt(data, language, outcome):

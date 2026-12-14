@@ -24,6 +24,7 @@
     {"id": "lead-follow-up", "name": "Lead follow-up", "description": "Call opted-in leads and record the next step.",
      "greeting": "Hello, I am the AI assistant at {business}. How can I help?", "answer": "A member of our team will confirm."}
   ],
+  "calling_hours": {"start": 9, "end": 21},
   "prompts": {
     "English": {"Callback": "Please call me later.", "Booked": "I would like a visit.", "Answered": "What are your hours?", "Escalated": "Can I speak to someone?"},
     "Hindi": {"Callback": "बाद में फोन करेंगे?", "Booked": "मुझे मिलने का समय चाहिए।", "Answered": "समय क्या है?", "Escalated": "किसी से बात करनी है।"},

@@ -1,7 +1,7 @@
 {
   "id": "collections",
   "name": "Payment reminders",
-  "description": "Polite payment reminders and promise-to-pay follow-ups. Disputes and hardship go to a person. Keep calls respectful, name the business, and call only between 8 am and 7 pm.",
+  "description": "Polite payment reminders and promise-to-pay follow-ups. Disputes and hardship go to a person. Keep calls respectful and name the business. Campaign calls run only between 8 am and 7 pm.",
   "outcomes": {
     "Promise to pay": {"next": "Check payment after the promised date", "due": 86400, "priority": false},
     "Payment made": {"next": "Confirm the payment was received", "due": 3600, "priority": false},
@@ -13,6 +13,7 @@
      "greeting": "Hello, I am the AI assistant calling for {business} about your account. Is this a good time to talk?",
      "answer": "Thank you. Our accounts team will confirm the details with you during working hours."}
   ],
+  "calling_hours": {"start": 8, "end": 19},
   "prompts": {
     "English": {"Promise to pay": "I will pay by Friday.", "Payment made": "I already paid yesterday.",
                 "Dispute": "I do not agree with this amount.", "Hardship": "I lost my job and cannot pay right now."},

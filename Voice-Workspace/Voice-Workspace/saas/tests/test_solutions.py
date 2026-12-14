@@ -231,3 +231,40 @@ class CampaignLanguage(Base):
         self.assertEqual([c["language"] for c in self.client.get(self.url).json()["calls"]], ["Hindi"])
         r = self.client.post(self.url + "/campaigns", json=dict(body, name="New"), headers={"Idempotency-Key": "n"})
         self.assertEqual(r.status_code, 422)  # new work uses the current list
+
+
+class CallingHours(Base):
+    def campaign(self):
+        s = self.client.get(self.url).json()
+        lead = self.client.post(self.url + "/leads", json=dict(name="L", reference="h-1", voice=True, whatsapp=False,
+                                                                evidence="Practice form")).json()["id"]
+        body = dict(name="Batch", agent=s["agents"][0]["id"], language="English", leads=[lead])
+        return self.client.post(self.url + "/campaigns", json=body, headers={"Idempotency-Key": "c"}).json()["id"]
+
+    def run_at(self, campaign, ist_hour, key):
+        # 2026-12-14 00:00 IST is 2026-12-13 18:30 UTC.
+        at = 1765650600 + ist_hour * 3600
+        with patch("business.now", return_value=at):
+            return self.client.post(self.url + "/campaigns/" + campaign + "/run", headers={"Idempotency-Key": key})
+
+    def test_campaign_runs_only_inside_calling_hours(self):
+        campaign = self.campaign()
+        self.assertEqual(self.client.get(self.url).json()["solution"]["calling_hours"], {"start": 9, "end": 21})
+        r = self.run_at(campaign, 22, "late")
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("9:00–21:00 IST", r.json()["detail"])
+        self.assertEqual(self.run_at(campaign, 8, "early").status_code, 409)
+        self.assertEqual(self.run_at(campaign, 10, "ok").status_code, 200, )
+
+    def test_operator_override(self):
+        campaign = self.campaign()
+        with patch.dict(os.environ, {"VOICE_CALLING_HOURS": "0-24"}):
+            self.assertEqual(self.run_at(campaign, 23, "night").status_code, 200)
+        for bad in ("late", "21-9", "0-25"):
+            with patch.dict(os.environ, {"VOICE_CALLING_HOURS": bad}), self.assertRaises(RuntimeError):
+                solutions.check_calling_hours({"calling_hours": {"start": 9, "end": 21}}, 1765690200)
+
+    def test_pack_sets_its_own_hours(self):
+        url = "/api/spaces/" + self.client.post("/api/spaces", json={"name": "R", "plan": "Reception",
+                                                                     "pack": "collections"}).json()["id"]
+        self.assertEqual(self.client.get(url).json()["solution"]["calling_hours"], {"start": 8, "end": 19})

@@ -13,6 +13,7 @@ const password=randomBytes(22).toString('hex');
 const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('VOICE_')));
 env.VOICE_DB=join(root,'test.db');
 env.VOICE_SETUP_CODE=randomBytes(24).toString('hex');
+env.VOICE_CALLING_HOURS='0-24'; // the flow runs a campaign at any time of day
 const server=spawn(env.PYTHON||'python',['-m','uvicorn','app:app','--port','0','--no-access-log'],{env});
 try {
     const origin=await new Promise((resolve,reject)=>{

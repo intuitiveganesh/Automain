@@ -271,6 +271,7 @@ def advance(request: Request, space: str, ident: str, action: Literal["run", "pa
             require(c["status"] not in ("done", "cancelled"), "Campaign closed", 409)
             status = {"pause":"paused", "cancel":"cancelled", "run":"running"}[action]
             if action == "run":
+                solutions.check_calling_hours(solutions.resolve(db, space), now())
                 audience = rows(db, """SELECT a.lead,l.voice FROM audience a JOIN leads l
                                   ON l.space=a.space AND l.id=a.lead WHERE a.space=? AND campaign=?
                                   AND state='queued' ORDER BY a.rowid LIMIT 11""", space, ident)
