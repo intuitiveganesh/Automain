@@ -1,0 +1,240 @@
+"""Live voice through the existing Control Plane (pilot). Off unless VOICE_LIVE_CALLS=1 and the Control Plane
+bridge (VOICE_CP_*) is bound to the workspace. Contract: CONTROL_PLANE.md (proposed; confirm before live use).
+
+Inbound: POST /api/control-plane/events, signed like the n8n delivery. The workspace comes only from the
+binding, never from the payload. Outbound: a campaign run posts one intent per eligible lead. No database
+transaction spans an HTTP call, and an unclear dispatch result goes to review and is never retried automatically.
+Never log the secret, the full phone number or the transcript.
+"""
+import hashlib
+import hmac
+import json
+import os
+import re
+from typing import Annotated, Literal
+
+import httpx
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import Field, StringConstraints, ValidationError
+
+import billing
+import business
+import connectors
+import solutions
+from core import Input, audit, do_not_contact, now, one, phone, record, require, rows, tx, uid
+
+router = APIRouter()
+ACTOR = "control-plane"
+MINUTE = 60  # each call in flight needs at least this much balance before another intent is sent
+WINDOW = 300  # seconds of clock difference accepted on a signed event
+REMOTE = r"c_[a-zA-Z0-9_-]{1,96}"
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+
+
+class Line(Input):
+    speaker: Literal["agent", "caller"]
+    text: Annotated[str, StringConstraints(max_length=2000)]
+
+
+class Completed(Input):
+    call_id: Annotated[str, StringConstraints(pattern="^"+REMOTE+"$")]
+    tenant: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
+    direction: Literal["inbound", "outbound"]
+    number: Annotated[str, StringConstraints(pattern=r"^\+[1-9][0-9]{7,14}$")]  # caller (inbound) or callee
+    language: Name
+    outcome: Name
+    transcript: list[Line] = Field(max_length=500)
+    seconds: int = Field(ge=1, le=86400)
+    started_at: int = Field(ge=1, le=4102444800)
+    intent_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{24}$")] | None = None
+
+
+class Event(Input):
+    id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,100}$")]
+    version: Literal[1]
+    type: Name
+    data: dict
+
+
+def enabled(space):
+    if os.getenv("VOICE_LIVE_CALLS") != "1":
+        return False
+    try:
+        connectors.cp_settings(space)
+    except (KeyError, ValueError):
+        return False
+    return True
+
+
+@router.post("/api/control-plane/events")
+async def events(request: Request):
+    space = os.getenv("VOICE_CP_SPACE", "")
+    require(space and enabled(space), "Disabled", 404)
+    _, secret, tenant, _ = connectors.cp_settings(space)
+    raw = bytearray()
+    async for chunk in request.stream():
+        require(len(raw)+len(chunk) <= 262144, "Payload too large", 413)
+        raw.extend(chunk)
+    stamp = request.headers.get("X-Voice-Time", "")
+    require(re.fullmatch(r"[0-9]{1,12}", stamp) and abs(now()-int(stamp)) <= WINDOW, "Stale or missing time", 401)
+    expected = "sha256=" + hmac.new(secret.encode(), stamp.encode()+b"."+bytes(raw), hashlib.sha256).hexdigest()
+    signature = request.headers.get("X-Voice-Signature", "")
+    require(hmac.compare_digest(expected.encode(), signature.encode()), "Invalid signature", 401)
+    try:
+        event = Event.model_validate_json(bytes(raw))
+        data = Completed.model_validate(event.data) if event.type == "call.completed" else None
+    except ValidationError:
+        raise HTTPException(422, "Malformed event") from None
+    require(data is None or data.tenant == tenant, "Tenant does not match this workspace", 403)
+    with tx() as db:
+        # The event id is stored in the same transaction as its effect, so a failed event can be sent again.
+        if db.execute("SELECT 1 FROM cp_events WHERE id=?", (event.id,)).fetchone():
+            return {"received": event.id, "duplicate": True}
+        db.execute("INSERT INTO cp_events VALUES(?,?,?,?)", (event.id, space, event.type, now()))
+        if data is None:
+            return {"received": event.id, "ignored": True}
+        return {"received": event.id, **completed(db, space, tenant, data)}
+
+
+def completed(db, space, tenant, data):
+    """Record a real completed call once per remote call id, through the same path as practice calls."""
+    known = db.execute("SELECT call_id FROM live_calls WHERE tenant=? AND remote=?", (tenant, data.call_id)).fetchone()
+    if known:
+        return {"call": known["call_id"], "duplicate": True}
+    solution, reasons, intent = solutions.resolve(db, space), [], None
+    if data.intent_id:
+        found = rows(db, "SELECT * FROM live_audience WHERE space=? AND intent=?", space, data.intent_id)
+        require(found and data.direction == "outbound", "Unknown campaign intent", 422)
+        intent = found[0]
+        require(intent["state"] in ("dialing", "review") and intent["remote"] in (None, data.call_id),
+                "Intent already has a call", 409)
+        contact = record(db, "leads", space, intent["lead"])
+        agent = record(db, "agents", space, record(db, "campaigns", space, intent["campaign"])["agent"])
+    else:
+        contact, agent = caller(db, space, data), default_agent(db, space)
+        if data.direction == "outbound":
+            reasons.append("Outbound call without a campaign intent")
+    if data.language not in solution["languages"]:
+        reasons.append("Language not set up for this workspace: " + data.language)
+    if data.outcome not in solution["outcomes"]:
+        reasons.append("Outcome not set up for this workspace: " + data.outcome)
+    name = "Escalated" if reasons else data.outcome
+    ident = uid()
+    owner = one(db, "SELECT user FROM team WHERE space=? AND role='owner' ORDER BY rowid LIMIT 1", space)["user"]
+    business.record_call(db, space, ACTOR, owner, ident, agent, contact, intent and intent["campaign"],
+                         data.language, name, solution["outcomes"][name], [line.model_dump() for line in data.transcript],
+                         data.seconds, (None, "; ".join(reasons)) if reasons else None, "live.completed")
+    db.execute("INSERT INTO live_calls VALUES(?,?,?,?,?,?)",
+               (space, ident, tenant, data.call_id, data.direction, data.started_at))
+    # Pilot accounting rule: the call happened, so record it and debit what is there; audit the rest.
+    missing = billing.debit(db, space, ident, data.seconds, partial=True)
+    if missing:
+        audit(db, space, ACTOR, "billing.shortfall", f"{ident}/{missing}")
+    if intent:
+        db.execute("UPDATE live_audience SET state='done',remote=?,updated=? WHERE space=? AND intent=?",
+                   (data.call_id, now(), space, intent["intent"]))
+        db.execute("UPDATE audience SET state='done' WHERE space=? AND campaign=? AND lead=?",
+                   (space, intent["campaign"], intent["lead"]))
+        if not still_open(db, space, intent["campaign"]):
+            if db.execute("UPDATE campaigns SET status='done' WHERE space=? AND id=? AND status='running'",
+                          (space, intent["campaign"])).rowcount:
+                audit(db, space, ACTOR, "campaign.done", intent["campaign"])
+    return {"call": ident}
+
+
+def caller(db, space, data):
+    """The lead with this number in the workspace, else a new lead with that number and no opt-in."""
+    found = db.execute("SELECT lead FROM lead_phones WHERE space=? AND phone=? ORDER BY updated DESC,rowid DESC",
+                       (space, data.number)).fetchone()
+    if found:
+        return record(db, "leads", space, found["lead"])
+    ident = uid()
+    db.execute("""INSERT INTO leads(space,id,name,reference,voice,whatsapp,note,version,updated)
+                  VALUES(?,?,?,?,0,0,?,1,?)""",
+               (space, ident, "Caller ending " + data.number[-4:], "call " + data.call_id,
+                "Created from a live " + data.direction + " call. No opt-in recorded.", now()))
+    db.execute("INSERT INTO lead_phones VALUES(?,?,?,?)", (space, ident, data.number, now()))
+    audit(db, space, ACTOR, "lead.created_from_call", ident)
+    return record(db, "leads", space, ident)
+
+
+def default_agent(db, space):
+    """Calls outside a campaign are filed under the oldest active agent, else the oldest agent."""
+    agent = db.execute("""SELECT * FROM agents WHERE space=?
+                          ORDER BY json_extract(config,'$.active') DESC,rowid LIMIT 1""", (space,)).fetchone()
+    require(agent, "No agent in this workspace", 409)
+    return dict(agent)
+
+
+def still_open(db, space, campaign):
+    return db.execute("SELECT 1 FROM audience WHERE space=? AND campaign=? AND state IN ('queued','dialing')",
+                      (space, campaign)).fetchone() is not None
+
+
+def prepare(db, space, campaign):
+    """Inside the campaign run's transaction: pick up to ten queued leads, exclude the ineligible with a reason and
+    mark the rest dialing. Returns the intents to send once the transaction has committed."""
+    ws = one(db, "SELECT * FROM spaces WHERE id=?", space)
+    require(not ws["paused"] and not db.execute("SELECT 1 FROM holds WHERE space=?", (space,)).fetchone(),
+            "Workspace paused", 409)
+    agent = record(db, "agents", space, campaign["agent"])
+    require(json.loads(agent["config"])["active"], "Campaign needs an active agent and opt-in", 403)
+    audience = rows(db, """SELECT a.lead,l.voice FROM audience a JOIN leads l ON l.space=a.space AND l.id=a.lead
+                        WHERE a.space=? AND a.campaign=? AND a.state='queued' ORDER BY a.rowid LIMIT 10""",
+                    space, campaign["id"])
+    balance = billing.funds(db, space)["remaining"]
+    in_flight = one(db, "SELECT count(*) n FROM live_audience WHERE space=? AND state='dialing'", space)["n"]
+    intents = []
+    for person in audience:
+        lead, number = person["lead"], phone(db, space, person["lead"])
+        reason = ("no_opt_in" if not person["voice"] else "do_not_contact" if do_not_contact(db, space, lead)
+                  else "no_phone" if not number else None)
+        if not reason and balance < MINUTE * (in_flight + 1):
+            # Nothing dialled yet: refuse the batch like a practice run. Otherwise leave the rest queued.
+            require(intents, "Insufficient time or expired plan", 402)
+            break
+        intent = None if reason else uid()
+        db.execute("INSERT INTO live_audience VALUES(?,?,?,?,?,?,NULL,?)",
+                   (space, campaign["id"], lead, intent, "excluded" if reason else "dialing", reason, now()))
+        db.execute("UPDATE audience SET state=? WHERE space=? AND campaign=? AND lead=?",
+                   ("excluded" if reason else "dialing", space, campaign["id"], lead))
+        if intent:
+            in_flight += 1
+            intents.append({"intent": intent, "lead": lead, "to": number})
+    return intents
+
+
+def send(space, campaign, intents):
+    """Post each intent with no transaction open. Anything but a clear acceptance goes to review: the call may
+    have been placed, so it is never sent again automatically."""
+    if not intents:
+        return
+    url, secret, tenant, profile = connectors.cp_settings(space)
+    with tx(False) as db:
+        language = record(db, "campaigns", space, campaign)["language"]
+    for item in intents:
+        body = {"tenant": tenant, "direction": "outbound", "channel": "pstn", "to": item["to"], "test": False,
+                "owner_approved": True, "reason": "campaign", "profile": profile, "language": language,
+                "intent_id": item["intent"], "idempotency_key": f"voice:{space}:{campaign}:{item['lead']}"}
+        try:
+            res = httpx.post(url+"/v1/calls", json=body, headers={"Authorization": "Bearer "+secret},
+                             timeout=8, follow_redirects=False, trust_env=False)
+            result = res.raise_for_status().json()
+            remote = result.get("call_id")
+            if (result.get("tenant_id") != tenant or result.get("test") is not False or result.get("channel") != "pstn"
+                    or not re.fullmatch(REMOTE, remote) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,48}", result.get("state"))):
+                raise ValueError()
+        except (httpx.HTTPError, AttributeError, ValueError, KeyError, TypeError):
+            remote = None
+        with tx() as db:
+            where = (space, item["intent"])
+            if remote:
+                db.execute("""UPDATE live_audience SET remote=?,updated=? WHERE space=? AND intent=?
+                              AND state='dialing' AND remote IS NULL""", (remote, now(), *where))
+                audit(db, space, ACTOR, "cp.intent_accepted", item["intent"]+"/"+remote)
+                continue
+            if db.execute("UPDATE live_audience SET state='review',updated=? WHERE space=? AND intent=? AND state='dialing'",
+                          (now(), *where)).rowcount:
+                db.execute("UPDATE audience SET state='review' WHERE space=? AND campaign=? AND lead=?",
+                           (space, campaign, item["lead"]))
+            audit(db, space, ACTOR, "cp.intent_review", item["intent"])

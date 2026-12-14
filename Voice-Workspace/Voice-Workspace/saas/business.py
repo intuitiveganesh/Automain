@@ -8,6 +8,7 @@ from pydantic import Field, StringConstraints
 import automation
 import billing
 import knowledge
+import live
 import solutions
 from core import (PREFIX, Input, Label, Language, Note, Text, audit, do_not_contact, masked, member, now, once,
                   one, record, require, rows, tx, uid)
@@ -96,6 +97,7 @@ def snapshot(request: Request, space: str):
             "workspace": ws, "agents": agents, "role": user["role"], "solution": solutions.resolve(db, space),
             "members": rows(db, "SELECT id,name,role FROM team JOIN users ON team.user=users.id WHERE space=?", space),
             "balance": billing.funds(db, space),
+            "live_calls": live.enabled(space),
             "leads": [dict(l, phone=masked(l["phone"])) for l in rows(db, """SELECT l.*,p.phone,
                           EXISTS(SELECT 1 FROM do_not_contact d WHERE d.space=l.space AND d.lead=l.id) dnc
                           FROM leads l LEFT JOIN lead_phones p ON p.space=l.space AND p.lead=l.id
@@ -108,7 +110,10 @@ def snapshot(request: Request, space: str):
             data.update(
                 catalog=solutions.prices(),
                 campaigns=rows(db, """SELECT c.*,count(*) total,sum(a.state='queued') pending,
-                               sum(a.state='done') done,sum(a.state='excluded') excluded FROM campaigns c
+                               sum(a.state='done') done,sum(a.state='excluded') excluded,
+                               sum(a.state='dialing') dialing,sum(a.state='review') review,
+                               (SELECT count(*) FROM live_audience x WHERE x.space=c.space AND x.campaign=c.id
+                                AND x.reason='no_phone') no_phone FROM campaigns c
                                JOIN audience a ON c.id=a.campaign AND c.space=a.space WHERE c.space=?
                                GROUP BY c.id ORDER BY c.created DESC""", space),
                 jobs=rows(db, """SELECT j.id,j.call,j.action,j.status,j.attempts,j.due,m.body message,m.rule FROM jobs j
@@ -220,24 +225,32 @@ def simulate(db, space, actor, data, campaign=None):
     outcome = solution["outcomes"][name]
     ident = uid()
     billing.debit(db, space, ident, DURATION)
-    next_task = outcome["next"]
     if data.question:
         transcript = [config["greeting"], data.question, reply]
     else:
         transcript = [config["greeting"], solutions.prompt(solution, data.language, name),
-                      "Our team will follow up." if next_task else config["answer"]]
+                      "Our team will follow up." if outcome["next"] else config["answer"]]
+    record_call(db, space, actor, actor, ident, a, contact, campaign, data.language, name, outcome,
+                transcript, DURATION, insight, "practice.completed")
+    return {"id": ident}
+
+
+def record_call(db, space, actor, owner, ident, agent, contact, campaign, language, name, outcome,
+                transcript, seconds, insight, event):
+    """Store a finished call and what follows it: the follow-up task (assigned to owner), queued actions, the
+    insight and the audit entry. Practice and live calls both use this; billing stays with the caller."""
+    ws = one(db, "SELECT * FROM spaces WHERE id=?", space)
     db.execute("INSERT INTO calls VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-               (space, ident, data.lead, data.agent, a["version"], a["config"], campaign,
-                data.language, name, json.dumps(transcript), DURATION, now()))
+               (space, ident, contact["id"], agent["id"], agent["version"], agent["config"], campaign,
+                language, name, json.dumps(transcript), seconds, now()))
     if insight:
         db.execute("INSERT INTO call_insights VALUES(?,?,?,?)", (space, ident, *insight))
-    due = now() + outcome["due"]
+    next_task, due = outcome["next"], now() + outcome["due"]
     if next_task:
         db.execute("INSERT INTO tasks(space,id,call,owner,note,due) VALUES(?,?,?,?,?,?)",
-                   (space, uid(), ident, actor, next_task, due))
-    automation.queue(db, space, actor, ident, ws, contact, config["name"], name, next_task, due)
-    audit(db, space, actor, "practice.completed", ident)
-    return {"id": ident}
+                   (space, uid(), ident, owner, next_task, due))
+    automation.queue(db, space, actor, ident, ws, contact, json.loads(agent["config"])["name"], name, next_task, due)
+    audit(db, space, actor, event, ident)
 
 
 @router.post(PREFIX+"/calls")
@@ -258,6 +271,8 @@ def call_detail(request: Request, space: str, ident: str):
         result["simulation"] = links[0] if links else None
         insight = rows(db, "SELECT matched,reason FROM call_insights WHERE space=? AND call=?", space, ident)
         result["insight"] = insight[0] if insight else None
+        real = rows(db, "SELECT direction,started FROM live_calls WHERE space=? AND call_id=?", space, ident)
+        result["live"] = real[0] if real else None
         for k in ("snapshot", "transcript"):
             result[k] = json.loads(result[k])
         return result
@@ -287,6 +302,7 @@ def campaign(request: Request, space: str, data: Campaign):
 
 @router.post(PREFIX+"/campaigns/{ident}/{action}")
 def advance(request: Request, space: str, ident: str, action: Literal["run", "pause", "cancel"]):
+    intents = []  # live intents this request created; a replayed request sends nothing
     with tx() as db:
         actor = member(db, request, space, True)["id"]
 
@@ -296,6 +312,10 @@ def advance(request: Request, space: str, ident: str, action: Literal["run", "pa
             status = {"pause":"paused", "cancel":"cancelled", "run":"running"}[action]
             if action == "run":
                 solutions.check_calling_hours(solutions.resolve(db, space), now())
+            if action == "run" and live.enabled(space):
+                intents.extend(live.prepare(db, space, c))
+                status = "running" if live.still_open(db, space, ident) else "done"
+            elif action == "run":
                 audience = rows(db, """SELECT a.lead,l.voice FROM audience a JOIN leads l
                                   ON l.space=a.space AND l.id=a.lead WHERE a.space=? AND campaign=?
                                   AND state='queued' ORDER BY a.rowid LIMIT 11""", space, ident)
@@ -312,5 +332,7 @@ def advance(request: Request, space: str, ident: str, action: Literal["run", "pa
             audit(db, space, actor, "campaign."+status, ident)
             return {"id": ident, "status": status}
 
-        return once(db, request, space, actor, "campaign/"+ident, {"action":action}, run)
+        result = once(db, request, space, actor, "campaign/"+ident, {"action":action}, run)
+    live.send(space, ident, intents)  # after commit: no transaction spans the Control Plane call
+    return result
 

@@ -84,7 +84,8 @@ def run_job(space):
         if not permitted(db, space, job):
             return suppress(db, space, job["id"])
         call = record(db, "calls", space, job["call"])
-        payload = {"event":"call.completed", "version":1, "practice":True, "workspace_id":space,
+        live = db.execute("SELECT 1 FROM live_calls WHERE space=? AND call_id=?", (space, call["id"])).fetchone()
+        payload = {"event":"call.completed", "version":1, "practice":not live, "workspace_id":space,
                    "call_id":call["id"], "lead_id":call["lead"], "outcome":call["outcome"],
                    "action_id":job["id"], "action":job["action"]}
         body = automation.message(db, space, job["id"])
@@ -109,8 +110,8 @@ def run_job(space):
         return finish(db, space, current, success)
 
 
-def control_plane(space, call_id):
-    """Exercise the separate Control Plane's outbound sim contract for a recorded practice call."""
+def cp_settings(space):
+    """Control Plane root, key, tenant and profile bound to this workspace. ValueError or KeyError otherwise."""
     url, secret = config("VOICE_CP", space)
     tenant = os.environ["VOICE_CP_TENANT"]
     profile = os.getenv("VOICE_CP_PROFILE", "assistant@draft")
@@ -118,6 +119,12 @@ def control_plane(space, call_id):
         raise ValueError("Use a sandbox draft profile")
     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", tenant):
         raise ValueError("Invalid sandbox tenant")
+    return url, secret, tenant, profile
+
+
+def control_plane(space, call_id):
+    """Exercise the separate Control Plane's outbound sim contract for a recorded practice call."""
+    url, secret, tenant, profile = cp_settings(space)
     with tx(False) as db:
         require(not db.execute("SELECT 1 FROM holds WHERE space=?", (space,)).fetchone(), "Paused", 409)
         call = record(db, "calls", space, call_id)

@@ -1,0 +1,130 @@
+# Control Plane live voice contract
+
+> **Proposed. Confirm with the Control Plane owners before live use.** This is what `saas/live.py` implements today. It has only been exercised against mocked HTTP in `tests/test_live_voice.py`. No real Control Plane has been called.
+
+## Switches
+
+Everything is off unless all of these are set. If any is missing or invalid, campaigns use the practice simulator and the event endpoint returns 404.
+
+| Variable | Meaning |
+|---|---|
+| `VOICE_LIVE_CALLS=1` | Turns live calling on |
+| `VOICE_CP_SPACE` | The one local workspace ID bound to the Control Plane. Events always land here. |
+| `VOICE_CP_TENANT` | Control Plane tenant mapped to that workspace, `[a-zA-Z0-9_-]{1,64}` |
+| `VOICE_CP_URL` | Service root, fixed `https://` URL with no credentials, query or fragment |
+| `VOICE_CP_SECRET` | At least 16 characters. Used as the Bearer key for intents and as the HMAC key for events. |
+| `VOICE_CP_PROFILE` | Optional, default `assistant@draft`. Must match `[a-zA-Z0-9_-]{1,64}@draft`, the same rule as the simulator. |
+
+Settings shows "Live calling: On" only when the workspace is bound and the flag is set.
+
+## Outbound: call intent (app → Control Plane)
+
+`POST {VOICE_CP_URL}/v1/calls` with `Authorization: Bearer {VOICE_CP_SECRET}`, JSON body, 8 s timeout, no redirects and no proxy from the environment.
+
+```json
+{
+  "tenant": "sandbox",
+  "direction": "outbound",
+  "channel": "pstn",
+  "to": "+910000012345",
+  "test": false,
+  "owner_approved": true,
+  "reason": "campaign",
+  "profile": "assistant@draft",
+  "language": "English",
+  "intent_id": "5f0c1a2b3c4d5e6f7a8b9c0d",
+  "idempotency_key": "voice:{workspace_id}:{campaign_id}:{lead_id}"
+}
+```
+
+- One intent per eligible lead. A campaign run sends up to ten intents, one after another.
+- `idempotency_key` is stable per campaign and lead. The Control Plane must return the original call for a repeated key and never dial twice.
+- `intent_id` is 24 lowercase hex characters. The completion event must send it back.
+- **Accepted** means HTTP 2xx and a JSON object with `tenant_id` equal to the tenant, `test` exactly `false`, `channel` equal to `"pstn"`, `call_id` matching `c_[a-zA-Z0-9_-]{1,96}` and `state` matching `[a-zA-Z0-9_.-]{1,48}`. The app stores `call_id` on the audience row.
+- **Anything else** (timeout, network error, non-2xx, a different body) puts the audience row in `review`. The app never retries it, because the call may have been placed. An operator checks the Control Plane by `idempotency_key` before doing anything.
+- No database transaction is open during the HTTP call. Rows are marked `dialing` and committed first. A row left in `dialing` with no `call_id`, for example after a crash, is also reconciliation work.
+
+### Checks before each intent
+
+Each lead must pass all of these. The first four are checked for the whole batch:
+
+1. The workspace is not paused by its owner or held by the operator (409 otherwise).
+2. The time is inside the workspace's calling hours in IST (409 otherwise).
+3. The campaign's agent is active (403 otherwise).
+4. The lead has voice opt-in, has no do-not-contact flag and has a phone number. A lead that fails is marked `excluded` with reason `no_opt_in`, `do_not_contact` or `no_phone`.
+5. The balance covers one minute for this call and one minute for each call already dialing in the workspace. If even the first lead is not covered, the run returns 402 and nothing changes. Otherwise the remaining leads stay queued.
+
+The audience row stays `dialing` until its completion event arrives.
+
+## Inbound: signed events (Control Plane → app)
+
+`POST /api/control-plane/events`. This path skips the browser `X-Voice-Client` check because it authenticates itself.
+
+| Header | Value |
+|---|---|
+| `Content-Type` | `application/json` |
+| `X-Voice-Time` | Unix seconds when signed. It must be within ±300 s of the app clock. |
+| `X-Voice-Signature` | `sha256=` + lowercase hex HMAC-SHA256 with key `VOICE_CP_SECRET` over `X-Voice-Time`, a literal `.`, then the raw body bytes. The app compares in constant time. |
+
+The app rejects a body over 256 KB with 413. A bad or stale signature gets 401, a malformed or unknown-field payload gets 422, and a tenant mismatch gets 403.
+
+```json
+{
+  "id": "evt_01",
+  "version": 1,
+  "type": "call.completed",
+  "data": {
+    "call_id": "c_abc123",
+    "tenant": "sandbox",
+    "direction": "inbound",
+    "number": "+910000012345",
+    "language": "English",
+    "outcome": "Callback",
+    "transcript": [{"speaker": "agent", "text": "Hello"}, {"speaker": "caller", "text": "What are the fees?"}],
+    "seconds": 120,
+    "started_at": 1765700000,
+    "intent_id": null
+  }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `id` | Event ID, `[A-Za-z0-9_-]{1,100}`, unique for every event |
+| `version` | `1` |
+| `type` | `call.completed` is processed. Any other type is recorded and answered with `{"ignored": true}`. |
+| `call_id` | Remote call ID, `c_[a-zA-Z0-9_-]{1,96}` |
+| `tenant` | Must equal `VOICE_CP_TENANT` |
+| `direction` | `inbound` or `outbound` |
+| `number` | E.164 number of the other party: the caller for inbound calls, the callee for outbound |
+| `language`, `outcome` | Names from the workspace's catalog. Anything else is recorded as `Escalated`, with the reason stored. |
+| `transcript` | Up to 500 lines of `{speaker: "agent" or "caller", text: ≤2000 chars}` |
+| `seconds` | Connected seconds, 1–86400. This is what gets billed. |
+| `started_at` | Unix seconds |
+| `intent_id` | Optional. Required for campaign calls: the `intent_id` from the intent. |
+
+There are no other fields, including at the top level. In particular the payload cannot name a workspace: the workspace is always `VOICE_CP_SPACE`.
+
+### Idempotency and replay
+
+- **Event ID:** an event ID that was already processed gets `{"received": id, "duplicate": true}` and changes nothing. The ID is stored in the same transaction as the event's effect, so an event that failed can be sent again.
+- **Remote call:** a second `call.completed` for the same `tenant` and `call_id`, even under a new event ID, returns the existing local call with `"duplicate": true`.
+- A success reply is `{"received": id, "call": local_call_id}`. Retry only on a timeout or a 5xx response.
+
+### What the app does with a completed call
+
+1. **Finds the lead.**
+   - With `intent_id`: the intent's lead and campaign in the bound workspace. The direction must be `outbound`. An unknown intent gets 422. An intent that is already done, or is linked to another `call_id`, gets 409.
+   - Without `intent_id`: the lead whose stored phone equals `number` in the bound workspace (the most recently updated if there are several). If there is none, the app creates a lead with that phone and **no** voice or WhatsApp opt-in. An outbound call without an intent is also escalated, with a reason.
+2. **Files the call.** Campaign calls go under the campaign's agent. Other calls go under the workspace's oldest active agent.
+3. **Records it like a practice call.** It uses the same function as practice calls: the call with the agent snapshot, a follow-up task for the workspace owner, the queued actions under the message rules and consent, the insight, and the audit entry `live.completed`.
+4. **Bills the connected seconds.** If the balance is short, the call is still recorded, the available seconds are debited, and `billing.shortfall` is audited with target `{call_id}/{missing_seconds}`. *This is a pilot accounting rule; confirm it with the business owner.*
+5. **Closes the campaign row.** A campaign completion marks its audience row `done`. When no rows are queued or dialing, a running campaign becomes `done`.
+
+n8n deliveries for live calls carry `"practice": false`.
+
+## Not covered yet
+
+- Unanswered, busy or failed outbound calls. There is no `call.failed` event, so such rows stay `dialing`.
+- Cancelling dialing calls when a campaign is paused or cancelled.
+- Recordings, real-time status and per-call reservations on the Control Plane side.

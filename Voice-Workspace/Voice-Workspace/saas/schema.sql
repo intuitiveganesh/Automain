@@ -94,6 +94,21 @@ CREATE TABLE IF NOT EXISTS lead_phones(
  space TEXT, lead TEXT, phone TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(space,lead),
  FOREIGN KEY(space,lead) REFERENCES leads(space,id));
 -- End lead phone numbers.
+-- Live voice through the Control Plane (pilot). Off unless VOICE_LIVE_CALLS=1 and the bridge is bound.
+-- Signed event ids already processed, so a replayed event is not applied twice.
+CREATE TABLE IF NOT EXISTS cp_events(
+ id TEXT PRIMARY KEY, space TEXT REFERENCES spaces, type TEXT NOT NULL, at INTEGER NOT NULL);
+-- A recorded call that came from a real Control Plane call. One local call per remote call id.
+CREATE TABLE IF NOT EXISTS live_calls(
+ space TEXT, call_id TEXT, tenant TEXT NOT NULL, remote TEXT NOT NULL, direction TEXT NOT NULL,
+ started INTEGER NOT NULL, PRIMARY KEY(space,call_id), UNIQUE(tenant,remote),
+ FOREIGN KEY(space,call_id) REFERENCES calls(space,id));
+-- Live campaign dispatch per audience row: an outbound intent (dialing, review, done) or an exclusion reason.
+CREATE TABLE IF NOT EXISTS live_audience(
+ space TEXT, campaign TEXT, lead TEXT, intent TEXT UNIQUE, state TEXT NOT NULL, reason TEXT, remote TEXT,
+ updated INTEGER NOT NULL, PRIMARY KEY(space,campaign,lead),
+ FOREIGN KEY(space,campaign,lead) REFERENCES audience(space,campaign,lead));
+-- End live voice.
 CREATE INDEX IF NOT EXISTS history ON calls(space,created DESC);
 CREATE INDEX IF NOT EXISTS due_jobs ON jobs(status,due);
 CREATE INDEX IF NOT EXISTS pending ON tasks(space,closed,due);
