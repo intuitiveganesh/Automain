@@ -472,9 +472,10 @@ async function copy(){
 const fields=['name','business','agent','next_step','due'];
 function editRule(id){
     const r=by(t.rules,id)||{name:'',outcome:'Callback',action:'whatsapp',template:'Hi {name}, thanks for calling {business}. Next step: {next_step} by {due}.',delay:600,active:true,version:0};
-    const outs=['*',...outcomes()], acts=Object.keys(actions());
+    // Keep a rule's own outcome selectable even if it was removed from the list, so saving never widens it.
+    const outs=['*',...outcomes(),...(r.outcome==='*'||outcomes().includes(r.outcome)?[]:[r.outcome])], acts=Object.keys(actions());
     panel(id?'Edit rule':'New rule',field('Rule name','name',r.name)+
-        sel('When a call ends as','outcome',outs.map(o=>o==='*'?'Any outcome':o),Math.max(0,outs.indexOf(r.outcome)))+
+        sel('When a call ends as','outcome',outs.map(o=>o==='*'?'Any outcome':outcomes().includes(o)?o:o+' · removed outcome'),Math.max(0,outs.indexOf(r.outcome)))+
         sel('Queue this action','action',acts.map(a=>actions()[a]),Math.max(0,acts.indexOf(r.action)))+
         `<label>Message<textarea id="ruletemplate" name="template" maxlength="1000" required>${esc(r.template)}</textarea></label>`+
         `<div class="line wrap">${fields.map(f=>btn('{'+f+'}','chip:'+f,'chip')).join('')}</div>`+

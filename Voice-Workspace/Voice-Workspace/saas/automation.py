@@ -56,10 +56,13 @@ def when(stamp):
     return f"{d.day} {d:%b}, {d.hour % 12 or 12}:{d:%M} {'am' if d.hour < 12 else 'pm'}"
 
 
-def check_rule(db, space, data):
+def check_rule(db, space, data, ident=""):
     check_template(data.template)
     solution = solutions.check(db, space, "action", data.action)
-    require(data.outcome == ANY or data.outcome in solution["outcomes"], "Unsupported outcome", 422)
+    # A rule may keep an outcome that was removed later, so the owner can still pause or reword it.
+    kept = ident and db.execute("SELECT 1 FROM rules WHERE space=? AND id=? AND outcome=?",
+                                (space, ident, data.outcome)).fetchone()
+    require(data.outcome == ANY or data.outcome in solution["outcomes"] or kept, "Unsupported outcome", 422)
 
 
 def queue(db, space, actor, call, ws, contact, agent, outcome, next_step, due):
@@ -103,7 +106,7 @@ def save(request: Request, space: str, data: Rule, ident: str = ""):
     require((request.method == "POST") == (not ident), "Invalid rule path", 400)
     with tx() as db:
         user = member(db, request, space, True)
-        check_rule(db, space, data)
+        check_rule(db, space, data, ident)
         values = (data.name, data.outcome, data.action, data.template, data.delay, data.active)
         if ident:
             changed = db.execute("""UPDATE rules SET name=?,outcome=?,action=?,template=?,delay=?,active=?,

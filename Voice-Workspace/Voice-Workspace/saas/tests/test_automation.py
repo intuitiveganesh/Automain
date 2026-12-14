@@ -158,3 +158,19 @@ class Automation(Base):
         self.assertEqual(connectors.run_job(self.space), "delivered")
         sent = json.loads(post.call_args.kwargs["content"])
         self.assertEqual((sent["action_id"], sent["message"]), (job["id"], job["message"]))
+
+
+class RemovedOutcome(Automation):
+    def test_rule_with_removed_outcome_can_still_be_paused(self):
+        sol = self.state()["solution"]
+        outcomes = dict(sol["outcomes"], Quoted={"next": "Send quote", "due": 60, "priority": False})
+        self.client.put(self.url + "/solution", json={"languages": sol["languages"], "outcomes": outcomes,
+                                                      "version": sol["version"]})
+        rule = self.post("/rules", dict(RULE, outcome="Quoted"))["id"]
+        del outcomes["Quoted"]
+        self.client.put(self.url + "/solution", json={"languages": sol["languages"], "outcomes": outcomes,
+                                                      "version": sol["version"] + 1})
+        r = self.client.put(self.url + "/rules/" + rule, json=dict(RULE, outcome="Quoted", active=False, version=1))
+        self.assertEqual(r.status_code, 200, r.text)
+        r = self.client.put(self.url + "/rules/" + rule, json=dict(RULE, outcome="Gone", version=2))
+        self.assertEqual(r.status_code, 422)  # a new outcome name must still exist
