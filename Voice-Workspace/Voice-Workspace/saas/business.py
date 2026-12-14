@@ -67,6 +67,9 @@ class Lead(Input):
     dnc: bool | None = None  # do not contact; omitted leaves it unchanged
     # E.164, e.g. +919876543210. Omitted leaves it unchanged, "" clears it. Only live adapters read the full number.
     phone: Annotated[str, StringConstraints(pattern=r"^(\+[1-9][0-9]{7,14})?$")] | None = None
+    # The customer's checkout link, checked against the store's allowed hosts (automation.link_problem).
+    # Omitted leaves it unchanged; "" or null clears it. Personal data: never logged or audited.
+    checkout_link: Annotated[str, StringConstraints(max_length=2000)] | None = None
     version: int = 0
 
 
@@ -118,14 +121,16 @@ def snapshot(request: Request, space: str):
             "members": rows(db, "SELECT id,name,role FROM team JOIN users ON team.user=users.id WHERE space=?", space),
             "balance": billing.funds(db, space),
             "live_calls": live.enabled(space),
+            "store_hosts": automation.store_hosts(db, space),  # staff see them as the checkout link hint
             "leads": [dict(l, phone=masked(l["phone"])) for l in rows(db, """WITH stopped AS (
                             SELECT DISTINCT o.phone FROM do_not_contact d JOIN lead_phones o ON o.space=d.space AND o.lead=d.lead
                             WHERE d.space=?)
-                          SELECT l.*,p.phone,(own.lead IS NOT NULL OR COALESCE(p.phone IN (SELECT phone FROM stopped), 0)) dnc,
+                          SELECT l.*,p.phone,k.link checkout_link,(own.lead IS NOT NULL OR COALESCE(p.phone IN (SELECT phone FROM stopped), 0)) dnc,
                             CASE WHEN own.lead IS NOT NULL THEN CASE WHEN own.actor IS NULL THEN 'contact' ELSE 'staff' END
                                  WHEN p.phone IN (SELECT phone FROM stopped) THEN 'number' END dnc_by
                           FROM leads l LEFT JOIN lead_phones p ON p.space=l.space AND p.lead=l.id
                           LEFT JOIN do_not_contact own ON own.space=l.space AND own.lead=l.id
+                          LEFT JOIN lead_links k ON k.space=l.space AND k.lead=l.id
                           WHERE l.space=? ORDER BY l.updated DESC,l.rowid DESC""", space, space)],
             "tasks": rows(db, "SELECT * FROM tasks WHERE space=? ORDER BY closed,due", space),
             "calls": rows(db, """SELECT id,lead,agent,revision,campaign,language,outcome,seconds,created,
@@ -246,8 +251,26 @@ def lead(request: Request, space: str, data: Lead, ident: str = ""):
             else:
                 db.execute("DELETE FROM do_not_contact WHERE space=? AND lead=?", (space, ident))
             audit(db, space, user["id"], "lead.do_not_contact" if data.dnc else "lead.contact_allowed", ident)
+        if "checkout_link" in data.model_fields_set:
+            save_link(db, space, user["id"], ident, data.checkout_link)
         audit(db, space, user["id"], "lead.saved", ident)
         return {"id": ident}
+
+
+def save_link(db, space, actor, lead, link):
+    """Set, change or clear the lead's checkout link. An unchanged link is not checked again here, so a change to
+    the store's hosts does not block other edits; it is checked again before any message goes out."""
+    saved = db.execute("SELECT link FROM lead_links WHERE space=? AND lead=?", (space, lead)).fetchone()
+    if (saved and saved["link"]) == (link or None):
+        return
+    if not link:
+        db.execute("DELETE FROM lead_links WHERE space=? AND lead=?", (space, lead))
+        audit(db, space, actor, "lead.link_cleared", lead)
+        return
+    problem = automation.link_problem(link, automation.store_hosts(db, space))
+    require(not problem, problem, 422)
+    db.execute("INSERT OR REPLACE INTO lead_links VALUES(?,?,?,?)", (space, lead, link, now()))
+    audit(db, space, actor, "lead.link_set", lead)
 
 
 @router.put(PREFIX+"/tasks/{ident}")

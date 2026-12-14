@@ -38,5 +38,9 @@
     {"name": "Neha Demo", "reference": "shop-sample-1", "note": "Fictional customer. Cash-on-delivery order placed today."},
     {"name": "Rahul Demo", "reference": "shop-sample-2", "note": "Fictional customer. Asked to change the delivery address last time."},
     {"name": "Fatima Demo", "reference": "shop-sample-3", "note": "Fictional customer. Left two items in the cart yesterday."}
+  ],
+  "rules": [
+    {"name": "Checkout link on WhatsApp", "outcome": "Wants cart link", "action": "whatsapp", "delay": 0,
+     "template": "Hi {name}, thank you for speaking with {business}. Here is your checkout link to complete your order: {checkout_link} Reply STOP to stop these messages."}
   ]
 }

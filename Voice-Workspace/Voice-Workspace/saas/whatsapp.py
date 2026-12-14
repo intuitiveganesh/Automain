@@ -20,7 +20,9 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
+import automation
 import connectors
+from connectors import failed, note
 from core import PREFIX, Input, audit, member, now, once, phone, record, require, rows, tx, uid
 
 router = APIRouter()
@@ -44,23 +46,11 @@ def bound(space):
     return cfg
 
 
-def note(db, space, job, reason, message=None):
-    """Keep the last send's Meta message ID (to match status events) or why it did not go out."""
-    db.execute("""INSERT INTO wa_sends VALUES(?,?,?,?,?) ON CONFLICT(space,job) DO UPDATE
-                  SET message=excluded.message,reason=excluded.reason,at=excluded.at""",
-               (space, job, message, reason, now()))
-
-
 def review(db, space, job, reason=REVIEW):
     db.execute("UPDATE jobs SET status='review',attempts=attempts+1,lease=NULL WHERE space=? AND id=?", (space, job))
     note(db, space, job, reason)
     audit(db, space, "worker", "whatsapp.review", job)
     return "review"
-
-
-def failed(db, space, job, reason):
-    note(db, space, job["id"], reason)
-    return connectors.finish(db, space, job, False)
 
 
 def prepare(db, space, job):
@@ -74,9 +64,11 @@ def prepare(db, space, job):
                        (space, job["id"])).fetchone()
     if not found:
         return None, "The message rule has no WhatsApp template"
+    if reason := automation.link_reason(db, space, job["id"]):
+        return None, reason
     values = json.loads(found["vals"])
-    # Meta rejects empty parameters and line breaks inside them.
-    params = [" ".join(values[p].split()) for p in json.loads(found["params"])]
+    # Meta rejects empty parameters and line breaks inside them. A job queued before a placeholder existed lacks it.
+    params = [" ".join(values.get(p, "").split()) for p in json.loads(found["params"])]
     empty = [p for p, v in zip(json.loads(found["params"]), params) if not v]
     if empty:
         return None, "Placeholder {" + empty[0] + "} is empty for this call"

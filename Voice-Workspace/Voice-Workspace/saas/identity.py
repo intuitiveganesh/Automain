@@ -183,6 +183,9 @@ def onboard(request: Request, data: Workspace):
         for lead in solutions.sample_leads(data.pack):
             db.execute("""INSERT INTO leads(space,id,name,reference,voice,whatsapp,note,version,updated)
                           VALUES(?,?,?,?,0,0,?,1,?)""", (sid, uid(), lead.name, lead.reference, lead.note, now()))
+        for rule in solutions.pack_rules(data.pack):  # paused until the owner turns it on
+            db.execute("INSERT INTO rules VALUES(?,?,?,?,?,?,?,0,1)",
+                       (sid, uid(), rule.name, rule.outcome, rule.action, rule.template, rule.delay))
         audit(db, sid, user, "workspace.created", sid)
         return {"id": sid}
 

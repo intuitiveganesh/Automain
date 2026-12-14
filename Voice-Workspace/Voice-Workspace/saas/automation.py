@@ -6,8 +6,10 @@ staging delivery goes to a separate signed receiver.
 """
 import json
 import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
 from pydantic import Field, StringConstraints
@@ -18,15 +20,20 @@ from core import PREFIX, Input, Label, Text, audit, do_not_contact, member, now,
 router = APIRouter()
 IST = timezone(timedelta(hours=5, minutes=30))
 ANY = "*"
-FIELDS = ("name", "business", "agent", "next_step", "due")
+FIELDS = ("name", "business", "agent", "next_step", "due", "checkout_link")
 TOKEN = re.compile(r"\{([^{}\s]*)\}")  # placeholder-like: braces around text with no spaces
 KNOWN = re.compile(r"\{(" + "|".join(FIELDS) + r")\}")
 SAMPLE = {"name": "Asha Sample", "business": "Demo Academy", "agent": "AI receptionist",
-          "next_step": "Return the call", "due": "15 Dec, 11:00 am"}
+          "next_step": "Return the call", "due": "15 Dec, 11:00 am",
+          "checkout_link": "https://shop.example.test/cart/sample"}
 Template = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 # Meta template names are lowercase letters, digits and underscores; languages are codes like en, en_US, hi, mr.
 WaName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,512}$")]
 WaLanguage = Annotated[str, StringConstraints(pattern=r"^[a-z]{2,3}(_[A-Z]{2})?$")]
+# A DNS name with at least two labels, lowercase ASCII (IDNs in their xn-- form): no IP address, port or trailing dot.
+HOST = re.compile(r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{1,59})")
+Host = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=253)]
+LINK = "{checkout_link}"
 
 
 class Rule(Input):
@@ -47,9 +54,71 @@ class Preview(Input):
     template: Template
 
 
-def check_template(template):
+class StoreHosts(Input):
+    hosts: list[Host] = Field(max_length=5)
+
+
+def template_problem(template, action=None):
+    """Why a rule template is refused, or None. Also checks the rules an industry pack ships (solutions)."""
     unknown = sorted({m for m in TOKEN.findall(template) if m not in FIELDS})
-    require(not unknown, "Unknown placeholders: " + ", ".join("{" + u + "}" for u in unknown), 422)
+    if unknown:
+        return "Unknown placeholders: " + ", ".join("{" + u + "}" for u in unknown)
+    if action not in (None, "whatsapp") and LINK in template:
+        return "Only WhatsApp rules can use {checkout_link}"  # the send-time link check needs its wa_values
+    return None
+
+
+def check_template(template, action=None):
+    problem = template_problem(template, action)
+    require(not problem, problem, 422)
+
+
+def store_hosts(db, space):
+    row = db.execute("SELECT hosts FROM store_hosts WHERE space=?", (space,)).fetchone()
+    return json.loads(row["hosts"]) if row else []
+
+
+def link_problem(link, hosts):
+    """Why a checkout link may not be saved or sent, or None. Against phishing: https only, on one of the store's
+    allowed hosts or a subdomain of one, no user or password part, no spaces or hidden characters. Never echoes
+    the link, which is personal data."""
+    if not hosts:
+        return "Set the store's web address in Settings before adding checkout links"
+    if len(link) > 500:
+        return "The checkout link must be at most 500 characters"
+    if any(c.isspace() or unicodedata.category(c).startswith("C") for c in link):
+        return "The checkout link must not contain spaces or hidden characters"
+    try:
+        parts = urlsplit(link)
+    except ValueError:
+        parts = None
+    if not parts or parts.scheme != "https" or not parts.netloc:
+        return "The checkout link must start with https://"
+    if "@" in parts.netloc:
+        return "The checkout link must not contain a user name or password"
+    host = parts.hostname or ""
+    if not HOST.fullmatch(host) or not any(host == h or host.endswith("." + h) for h in hosts):
+        return "The checkout link must be on " + " or ".join(hosts)
+    if parts.netloc.lower() != host:
+        return "The checkout link must not name a port"
+    return None
+
+
+def uses_link(rule):
+    return LINK in rule["template"] or "checkout_link" in json.loads(rule["wa_params"] or "[]")
+
+
+def link_reason(db, space, job):
+    """Why a job whose message carries the checkout link may not go out now, or None. The link was checked when
+    it was saved and when the message was built; the owner may have changed the store's addresses since."""
+    found = db.execute("SELECT vals FROM wa_values WHERE space=? AND job=?", (space, job)).fetchone()
+    link = json.loads(found["vals"]).get("checkout_link") if found else None
+    if link is None:
+        return None  # this job's rule does not use the link
+    if not link:
+        return "No checkout link on the lead"
+    problem = link_problem(link, store_hosts(db, space))
+    return problem and "Checkout link not sent: " + problem
 
 
 def render(template, values):
@@ -64,7 +133,7 @@ def when(stamp):
 
 
 def check_rule(db, space, data, ident=""):
-    check_template(data.template)
+    check_template(data.template, data.action)
     if data.wa_template or data.wa_language or data.wa_params:
         require(data.action == "whatsapp", "Templates apply to WhatsApp rules only", 422)
         require(data.wa_template and data.wa_language, "Give the template name and its language", 422)
@@ -77,9 +146,13 @@ def check_rule(db, space, data, ident=""):
 
 def queue(db, space, actor, call, ws, contact, agent, outcome, next_step, due):
     """Queue this call's actions. Called inside the call's transaction."""
-    rules = rows(db, "SELECT * FROM rules WHERE space=? ORDER BY rowid", space)
+    rules = rows(db, """SELECT r.*,t.params wa_params FROM rules r LEFT JOIN wa_templates t
+                        ON t.space=r.space AND t.rule=r.id WHERE r.space=? ORDER BY r.rowid""", space)
+    saved = db.execute("SELECT link FROM lead_links WHERE space=? AND lead=?", (space, contact["id"])).fetchone()
+    # Checked again now: the store's allowed addresses may have changed since the link was saved.
+    link = saved["link"] if saved and not link_problem(saved["link"], store_hosts(db, space)) else ""
     values = {"name": contact["name"], "business": ws["name"], "agent": agent, "next_step": next_step,
-              "due": when(due) if next_step else ""}
+              "due": when(due) if next_step else "", "checkout_link": link}
     for action in json.loads(ws["actions"]):
         if action == "whatsapp" and (not contact["whatsapp"] or do_not_contact(db, space, contact["id"])):
             continue
@@ -95,7 +168,9 @@ def queue(db, space, actor, call, ws, contact, agent, outcome, next_step, due):
                        (space, job, chosen["id"], render(chosen["template"], values)))
             audit(db, space, actor, "rule.applied", chosen["id"] + "/" + job)
             if action == "whatsapp":  # the live sender fills the rule's Meta template from these
-                db.execute("INSERT INTO wa_values VALUES(?,?,?)", (space, job, json.dumps(values)))
+                # The link is kept only for a rule that uses it; link_reason() checks it again before sending.
+                kept = values if uses_link(chosen) else {k: v for k, v in values.items() if k != "checkout_link"}
+                db.execute("INSERT INTO wa_values VALUES(?,?,?)", (space, job, json.dumps(kept)))
 
 
 def rule_active(db, space, job):
@@ -148,6 +223,20 @@ def delete(request: Request, space: str, ident: str, version: int):
         require(removed.rowcount, "Rule changed. Refresh before deleting.", 409)
         audit(db, space, user["id"], "rule.deleted", ident)
         return {"deleted": ident}
+
+
+@router.put(PREFIX+"/store-hosts")
+def save_hosts(request: Request, space: str, data: StoreHosts):
+    """Owner sets the web addresses checkout links may point to. An empty list means no link can be saved, and
+    links already saved are not sent (link_reason)."""
+    hosts = list(dict.fromkeys(data.hosts))
+    with tx() as db:
+        user = member(db, request, space, True)
+        require(all(HOST.fullmatch(h) for h in hosts),
+                "Use web addresses like shop.example.test, without https:// or a path", 422)
+        db.execute("INSERT OR REPLACE INTO store_hosts VALUES(?,?,?)", (space, json.dumps(hosts), now()))
+        audit(db, space, user["id"], "workspace.store_hosts", ", ".join(hosts))
+        return {"hosts": hosts}
 
 
 @router.post(PREFIX+"/rules/preview")

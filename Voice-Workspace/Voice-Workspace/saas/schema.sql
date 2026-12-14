@@ -151,6 +151,14 @@ CREATE TABLE IF NOT EXISTS live_transfers(
  space TEXT, call_id TEXT, attempted INTEGER NOT NULL, connected INTEGER NOT NULL, seconds INTEGER NOT NULL,
  PRIMARY KEY(space,call_id), FOREIGN KEY(space,call_id) REFERENCES calls(space,id));
 -- End warm transfer.
+-- Checkout links: the store's allowed web addresses (owner-set JSON list of hosts) and each lead's checkout link.
+-- The link is personal data: never logged and never put in audit text.
+CREATE TABLE IF NOT EXISTS store_hosts(
+ space TEXT PRIMARY KEY REFERENCES spaces, hosts TEXT NOT NULL, updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS lead_links(
+ space TEXT, lead TEXT, link TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(space,lead),
+ FOREIGN KEY(space,lead) REFERENCES leads(space,id));
+-- End checkout links.
 CREATE INDEX IF NOT EXISTS history ON calls(space,created DESC);
 CREATE INDEX IF NOT EXISTS due_jobs ON jobs(status,due);
 CREATE INDEX IF NOT EXISTS pending ON tasks(space,closed,due);

@@ -312,11 +312,14 @@ function editLead(id){
     const history=t.calls.filter(c=>c.lead===id);
     // The contact's own STOP reply can only be cleared by an owner, with evidence. Staff see it but cannot change it.
     const stop=l.dnc&&l.dnc_by==='contact', shared=l.dnc&&l.dnc_by==='number', locked=(stop&&!owner())||shared;
+    const hosts=t.store_hosts||[];
     panel(id?'Lead details':'New lead',field('Contact name','name',l.name)+field('Unique contact reference','reference',l.reference)+
         // Only an owner, with evidence, may move the number of a contact who replied STOP.
         (stop&&!owner()?item('Phone',(l.phone||'No number saved')+' · locked: the contact replied STOP',''):
         `<label>Phone · international format, e.g. +91 98765 43210<input name="phone" type="tel" maxlength="20" autocomplete="off" placeholder="${esc(l.phone||'No number saved')}"></label>`+
         (l.phone?check('Remove the saved number','clearphone',false):''))+
+        // Checked on the server against the owner's store addresses, and again before any message goes out.
+        `<label>Checkout link · optional, ${hosts.length?'https:// on '+esc(hosts.join(' or '))+' or a subdomain':'needs the store’s web address, which an owner sets in Settings'}<input name="checkout_link" type="url" maxlength="500" autocomplete="off" value="${esc(l.checkout_link)}"></label>`+
         area('Notes','note',l.note,false)+check('Opted in to outbound calls','voice',l.voice)+check('Opted in to WhatsApp','whatsapp',l.whatsapp)+
         (locked?'':check('Do not contact · no campaign calls or WhatsApp, whatever the opt-ins say','dnc',l.dnc))+
         (shared?info('Do not contact · Another lead with this number asked not to be contacted. Clear it on that lead.','red'):
@@ -324,10 +327,10 @@ function editLead(id){
         area('Opt-in evidence · source and date','evidence','',false)+info('Use fictional contacts. Record evidence when granting or changing consent, or when changing the number of an opted-in contact.')+
         (history.length?`<div class="cut"><h3>Call history</h3>${callRows(history)}</div>`:''),
         'Save lead',async x=>{
-            const {phone,clearphone,...rest}=x, typed=(phone||'').replace(/[\s-]/g,'');
-            // Leave the number alone unless a new one is typed or removal is ticked.
+            const {phone,clearphone,checkout_link,...rest}=x, typed=(phone||'').replace(/[\s-]/g,''), link=(checkout_link||'').trim();
+            // Leave the number alone unless a new one is typed or removal is ticked; send the link only when it changed.
             await api(base()+'/leads'+(id?'/'+id:''),id?'PUT':'POST',{...rest,voice:!!x.voice,whatsapp:!!x.whatsapp,...(locked?{}:{dnc:!!x.dnc}),version:l.version,
-                ...(typed?{phone:typed}:clearphone?{phone:''}:{})});
+                ...(typed?{phone:typed}:clearphone?{phone:''}:{}),...(link!==(l.checkout_link||'')?{checkout_link:link}:{})});
             await refresh(3,'Lead saved');
         });
 }
@@ -479,6 +482,9 @@ function settings(){
         ${item('Live calling',t.live_calls?'On · campaigns place real calls through the Control Plane':'Off · practice calls only','')}
         ${item('Campaign calling hours',t.solution.calling_hours.start+':00–'+t.solution.calling_hours.end+':00 IST','')}
         ${Object.entries(t.solution.outcomes).map(([n,o])=>item(n,o.next?o.next+' · '+(o.due?'due in '+o.due/3600+' h':'due now'):'No follow-up task',o.priority?pill('Priority','red'):'')).join('')}`)}
+        ${owner()?card(`<div class="row"><h2>Store web addresses</h2>${btn('Edit','storehosts','link')}</div>
+        <p class="sub">Checkout links can be saved and sent on WhatsApp only if they are https:// on one of these addresses or a subdomain of one. This keeps lookalike links away from your customers.</p>
+        <div class="line sp">${t.store_hosts.map(h=>pill(h)).join('')||'<span class="sub">None set · no checkout link can be saved</span>'}</div>`):''}
         ${card(`<div class="row"><h2>Security</h2>${pill(account.mfa?'Two-factor on':'Two-factor off',account.mfa?'green':'amber')}</div>
         <p class="sub">Two-factor sign-in asks for a code from an authenticator app after your password.</p>
         ${!account.mfa&&(owner()||account.operator)?info('You '+(account.operator?'operate this platform':'own this business')+'. Turn on two-factor sign-in to protect it.','amber'):''}
@@ -669,7 +675,7 @@ function campaignTable(list){
         '</tbody></table></div>';
 }
 // Message rules. The preview comes from the server so it renders exactly like queued messages.
-const fields=['name','business','agent','next_step','due'];
+const fields=['name','business','agent','next_step','due','checkout_link'];
 function editRule(id){
     const r=by(t.rules,id)||{name:'',outcome:'Callback',action:'whatsapp',template:'Hi {name}, thanks for calling {business}. Next step: {next_step} by {due}.',delay:600,active:true,version:0,wa_params:[]};
     // Keep a rule's own outcome selectable even if it was removed from the list, so saving never widens it.
@@ -686,7 +692,7 @@ function editRule(id){
         `<label>Template language code<input name="wa_language" maxlength="6" pattern="[a-z]{2,3}(_[A-Z]{2})?" value="${esc(r.wa_language||'en')}"></label>`+
         `<label>Body values in order · comma separated, from ${fields.join(', ')}<input name="wa_params" maxlength="120" value="${esc((r.wa_params||[]).join(', '))}"></label></div>`+
         `<label>Wait before sending · minutes<input name="delay" type="number" min="0" max="10080" step="any" value="${r.delay/60}"></label>`+
-        check('Active','active',r.active)+info('WhatsApp messages still need the contact’s WhatsApp opt-in. Nothing leaves the app in practice mode.')+
+        check('Active','active',r.active)+info('WhatsApp messages still need the contact’s WhatsApp opt-in. Nothing leaves the app in practice mode. {checkout_link} works in WhatsApp rules only: a lead without a checkout link on the store’s addresses gets no message, and the follow-up task stays.')+
         (id?btn('Delete this rule','delrule:'+id,'link'):''),
         'Save rule',async x=>{
             const wa=acts[x.action]==='whatsapp'&&(x.wa_template||'').trim();
@@ -740,6 +746,12 @@ const handlers={
     more:()=>panel('Workspace menu','<div>'+nav()+'</div>'+btn('Refresh','refresh')+btn('Switch workspace','spaces')+btn('Sign out','logout')),
     templates:()=>panel('Choose a template',t.solution.templates.map((v,i)=>btn(`<span><b>${esc(v.name)}</b><small>${esc(v.description)}</small></span>`,'template:'+i,'entry',1)).join('')),
     solution,
+    storehosts:()=>panel('Store web addresses',area('Allowed addresses · one per line, at most 5, e.g. shop.example.test','hosts',t.store_hosts.join('\n'),false)+
+        info('Give only the address, without https:// or a path. Its subdomains are allowed too. Removing an address stops links on it from being saved or sent.'),
+        'Save addresses',async x=>{
+            await api(base()+'/store-hosts','PUT',{hosts:(x.hosts||'').split('\n').map(v=>v.trim()).filter(Boolean)});
+            await refresh(7,'Store addresses saved');
+        }),
     template:i=>editAgent('',i),agent:editAgent,lead:editLead,test,detail,task:editTask,
     tasks:()=>panel('Follow-ups',tasksHTML(t.tasks)),campaign,batch,
     results:id=>panel('Campaign results',callRows(t.calls.filter(c=>c.campaign===id))),

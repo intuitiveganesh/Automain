@@ -43,6 +43,18 @@ def finish(db, space, job, success):
     return status
 
 
+def note(db, space, job, reason, message=None):
+    """Keep the last send's Meta message ID (to match status events) or why it did not go out."""
+    db.execute("""INSERT INTO wa_sends VALUES(?,?,?,?,?) ON CONFLICT(space,job) DO UPDATE
+                  SET message=excluded.message,reason=excluded.reason,at=excluded.at""",
+               (space, job, message, reason, now()))
+
+
+def failed(db, space, job, reason):
+    note(db, space, job["id"], reason)
+    return finish(db, space, job, False)
+
+
 def suppress(db, space, ident):
     db.execute("UPDATE jobs SET status='suppressed',lease=NULL WHERE space=? AND id=?", (space, ident))
     audit(db, space, "worker", "action.suppressed", ident)
@@ -59,6 +71,8 @@ def practice(request: Request, space: str, ident: str, data: Delivery):
             return {"status":job["status"]}
         if not permitted(db, space, job):
             return {"status": suppress(db, space, ident)}
+        if reason := automation.link_reason(db, space, ident):
+            return {"status": failed(db, space, job, reason)}
         return {"status": finish(db, space, job, data.success)}
 
 
@@ -104,6 +118,8 @@ def run_job(space):
         job = pending[0]
         if not permitted(db, space, job):
             return suppress(db, space, job["id"])
+        if reason := automation.link_reason(db, space, job["id"]):
+            return failed(db, space, job, reason)
         call = record(db, "calls", space, job["call"])
         live = db.execute("SELECT 1 FROM live_calls WHERE space=? AND call_id=?", (space, call["id"])).fetchone()
         contact = record(db, "leads", space, call["lead"])

@@ -3,6 +3,8 @@
 solutions/default.json is the general catalog. solutions/packs/<id>.json adds an industry on top of it.
 A workspace stores its pack and its own language and outcome edits; resolve() merges all three.
 Actions and plans come from the default catalog only: actions need delivery code and plans carry prices.
+A pack may ship message rules for those actions; a new workspace gets them paused, so nothing sends until the owner
+turns them on.
 """
 import json
 import os
@@ -53,6 +55,15 @@ class SampleLead(Strict):
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=800)] = ""
 
 
+class PackRule(Strict):
+    """A message rule a workspace made from the pack starts with. Always paused: the model has no `active`."""
+    name: Text
+    outcome: Label
+    action: Label
+    template: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+    delay: int = Field(default=0, ge=0, le=604800)
+
+
 Prompts = dict[Label, dict[Label, Line]]
 
 
@@ -96,6 +107,7 @@ class Pack(Strict):
     prompts: Prompts = {}
     calling_hours: Hours | None = None
     sample_leads: list[SampleLead] = Field(default=[], max_length=50)
+    rules: list[PackRule] = Field(default=[], max_length=10)
 
     @model_validator(mode="after")
     def unique(self):
@@ -123,6 +135,12 @@ def _load(path):
             # Owners edit the merged lists, so they must fit the editor's limits.
             if len(set(base.languages) | set(pack.languages)) > 20 or len(base.outcomes | pack.outcomes) > 20:
                 raise ValueError(f"pack makes more than 20 languages or outcomes: {file.name}")
+            from automation import template_problem  # here, not at the top: automation imports this module
+            for rule in pack.rules:
+                if rule.action not in base.actions or rule.outcome not in base.outcomes | pack.outcomes:
+                    raise ValueError(f"pack rule {rule.name!r} needs a catalog action and outcome: {file.name}")
+                if problem := template_problem(rule.template, rule.action):
+                    raise ValueError(f"pack rule {rule.name!r}: {problem}: {file.name}")
             packs[pack.id] = pack
     except (OSError, ValidationError, ValueError) as exc:
         raise RuntimeError(f"Invalid solution catalog in {root}: {exc}") from exc
@@ -237,6 +255,11 @@ def template_agent(ident, business, plan):
 def sample_leads(ident):
     extra = pack(ident)
     return extra.sample_leads if extra else []
+
+
+def pack_rules(ident):
+    extra = pack(ident)
+    return extra.rules if extra else []
 
 
 class OutcomeEdit(Input):
