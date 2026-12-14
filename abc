@@ -22,3 +22,28 @@ flowchart TD
     O --> Q[CRM and Google Sheets]
     O --> R[Calendar and Payments]
     O --> S[Business APIs]
+
+
+
+
+
+
+
+
+
+
+
+flowchart TD
+    A[Platform Owner / Super Admin]
+
+    A --> B[Business A - College]
+    A --> C[Business B - Clinic]
+    A --> D[Business C - Real Estate]
+
+    B --> B1[Admission Counsellor]
+    C --> C1[AI Receptionist]
+    D --> D1[AI Sales Agent]
+
+    B1 --> E[Students and Parents]
+    C1 --> F[Patients]
+    D1 --> G[Property Buyers]
