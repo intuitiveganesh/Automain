@@ -1,0 +1,260 @@
+"""The call lifecycle and the signed events back to the app (CONTROL_PLANE.md in the app).
+
+queued -> dialing -> live -> completed, or -> failed (no_answer, busy, failed, cancelled). A test or sim intent
+is stored as simulated and never reaches telephony, media, speech or the Brain, and sends no event. Each call
+gets exactly one terminal event, written in the same transaction as its state change and delivered afterwards.
+Logs carry call and event ids only: never a key, a phone number, audio or what was said.
+"""
+import hashlib
+import hmac
+import json
+import logging
+import math
+import secrets
+import threading
+import time
+
+import httpx
+from fastapi import HTTPException
+
+from . import agent
+from .config import LANGUAGES
+
+log = logging.getLogger("voice-engine")
+BACKOFF = (1, 2, 4, 8, 16, 32)  # seconds between callback attempts; the same event id every time
+FAILED = {"busy": "busy", "no-answer": "no_answer", "timeout": "no_answer", "cancel": "cancelled"}  # Plivo CallStatus
+BODY_LIMIT = 250_000  # the app refuses events over 256 KB
+
+
+def thread(work):
+    threading.Thread(target=work, daemon=True).start()
+
+
+def fit(transcript):
+    """The app's limits: at most 500 lines of at most 2000 characters, and the whole event under 256 KB."""
+    lines = [{"speaker": line["speaker"], "text": line["text"][:2000]} for line in transcript[:500]]
+    while lines and len(json.dumps(lines, ensure_ascii=False).encode()) > BODY_LIMIT - 2000:
+        lines.pop()
+    return lines
+
+
+def advance(db, ident, before, after, **values):
+    """Move a call from one of the `before` states to `after`; False if another path already moved it."""
+    sets = "".join(f",{k}=?" for k in values)
+    return db.execute(f"UPDATE calls SET state=?{sets} WHERE id=? AND state IN ({','.join('?' * len(before))})",
+                      (after, *values.values(), ident, *before)).rowcount == 1
+
+
+class Engine:
+    def __init__(self, settings, store, telephony, media, speech, brains, http=None, spawn=thread,
+                 sleep=time.sleep, clock=time.time):
+        self.settings, self.store, self.telephony, self.media, self.speech, self.brains = (
+            settings, store, telephony, media, speech, brains)
+        self.http = http or httpx.Client(timeout=8, follow_redirects=False, trust_env=False)
+        self.spawn, self.sleep, self.clock = spawn, sleep, clock
+        self.ended = set()  # live calls the caller has hung up on
+        if hasattr(telephony, "engine"):
+            telephony.engine = self
+
+    # --- intents from the app -----------------------------------------------------------------------------
+    def create(self, intent):
+        """Accept an intent once per idempotency key. Returns (new, view)."""
+        s = self.settings
+        if intent.tenant != s.tenant:
+            raise HTTPException(403, "Unknown tenant")
+        profile = s.profiles.get(intent.profile)
+        if not profile:
+            raise HTTPException(422, "Unknown profile")
+        if not profile["active"]:
+            raise HTTPException(409, "Profile is not active")
+        language = intent.language or profile["languages"][0]
+        if language not in profile["languages"] or language not in LANGUAGES:
+            raise HTTPException(422, "Language not set up for this profile")
+        dry = intent.test or intent.channel == "sim"
+        if not dry and not intent.owner_approved:
+            raise HTTPException(403, "Live calls need owner approval")
+        if not dry and not intent.to:
+            raise HTTPException(422, "A live call needs an E.164 number")
+        digest = hashlib.sha256(json.dumps(intent.model_dump(), sort_keys=True).encode()).hexdigest()
+        ident = "c_" + ("fake_" if s.mode == "fake" else "") + secrets.token_hex(12)
+        with self.store.tx() as db:
+            db.execute("""INSERT OR IGNORE INTO calls(id,tenant,idem,request,direction,channel,test,number,language,
+                          profile,intent,token,state,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       (ident, intent.tenant, intent.idempotency_key, digest, intent.direction, intent.channel,
+                        int(intent.test), intent.to, language, intent.profile, intent.intent_id,
+                        secrets.token_urlsafe(18), "simulated" if dry else "queued", int(self.clock())))
+            row = dict(db.execute("SELECT * FROM calls WHERE tenant=? AND idem=?",
+                                  (intent.tenant, intent.idempotency_key)).fetchone())
+        if row["request"] != digest:
+            raise HTTPException(409, "Idempotency key already used for a different request")
+        new = row["id"] == ident
+        log.info("call %s %s", row["id"], "accepted" if new else "repeated")
+        if new and not dry:
+            self.spawn(lambda: self.dial(ident))
+        return new, self.view(row)
+
+    def view(self, row):
+        out = {"call_id": row["id"], "tenant_id": row["tenant"], "test": bool(row["test"]), "channel": row["channel"],
+               "direction": row["direction"], "state": row["state"]}
+        if row["state"] == "failed":
+            out["reason"] = row["reason"]
+        if row["state"] == "completed":
+            out.update(outcome=row["outcome"], seconds=row["seconds"])
+        return out
+
+    def hook(self, row, kind):
+        return f"{self.settings.public_url}/plivo/{row['id']}/{row['token']}/{kind}"
+
+    # --- telephony lifecycle ---------------------------------------------------------------------------------
+    def move(self, ident, before, after, **values):
+        with self.store.tx() as db:
+            return advance(db, ident, before, after, **values)
+
+    def dial(self, ident):
+        row = self.store.call(ident)
+        try:
+            self.media.create_room(ident)
+            if not self.move(ident, ["queued"], "dialing"):
+                return
+            provider = self.telephony.place_call(ident, row["number"], self.hook(row, "answer"),
+                                                 self.hook(row, "hangup"), self.settings.max_seconds + 30)
+            with self.store.tx() as db:
+                db.execute("UPDATE calls SET provider=COALESCE(provider,?) WHERE id=?", (provider, ident))
+            log.info("call %s dialing", ident)
+        except Exception as error:  # vendor refused or unreachable: the app hears call.failed
+            log.warning("call %s could not be placed: %s", ident, type(error).__name__)
+            self.fail(ident, "failed")
+
+    def answered(self, ident, provider=None):
+        """The phone was picked up: start the conversation. False if the call is not waiting for an answer."""
+        if not self.move(ident, ["dialing"], "live", answered=self.clock()):
+            return False
+        if provider:
+            with self.store.tx() as db:
+                db.execute("UPDATE calls SET provider=? WHERE id=?", (provider, ident))
+        log.info("call %s answered", ident)
+        self.spawn(lambda: self.converse(ident))
+        return True
+
+    def hung_up(self, ident, status):
+        """The provider's hang-up report. Before an answer it fails the call; during the call it ends it."""
+        row = self.store.call(ident)
+        if not row:
+            return
+        if row["state"] in ("queued", "dialing"):
+            self.fail(ident, FAILED.get(status, "failed"))
+        elif row["state"] == "live":
+            self.ended.add(ident)
+
+    def inbound(self, provider, caller):
+        """A caller rang the Plivo number: a live call under the inbound profile, answered now."""
+        s = self.settings
+        profile = s.profiles[s.inbound_profile]
+        ident = "c_" + ("fake_" if s.mode == "fake" else "") + secrets.token_hex(12)
+        self.media.create_room(ident)
+        with self.store.tx() as db:
+            db.execute("""INSERT INTO calls(id,tenant,request,direction,channel,test,number,language,profile,token,
+                          state,provider,created,answered) VALUES(?,?,'',?,?,0,?,?,?,?,'live',?,?,?)""",
+                       (ident, s.tenant, "inbound", "pstn", caller, profile["languages"][0], s.inbound_profile,
+                        secrets.token_urlsafe(18), provider, int(self.clock()), self.clock()))
+        log.info("call %s inbound", ident)
+        self.spawn(lambda: self.converse(ident))
+        return ident
+
+    def converse(self, ident):
+        row = self.store.call(ident)
+        profile = self.settings.profiles[row["profile"]]
+        try:
+            channel = self.media.connect(ident)
+            try:
+                result = agent.converse(profile, row["language"], channel, self.speech, self.brains[profile["model"]],
+                                        lambda: ident in self.ended, clock=self.clock,
+                                        max_seconds=self.settings.max_seconds, silence=self.settings.silence_seconds)
+            finally:
+                channel.close()
+        except Exception as error:  # media never connected
+            log.warning("call %s media failed: %s", ident, type(error).__name__)
+            result = agent.Result(reason="Media failed: " + type(error).__name__, ended="error")
+        provider = self.store.call(ident)["provider"]
+        if ident not in self.ended and provider:
+            try:
+                self.telephony.hang_up(provider)
+            except Exception as error:
+                log.warning("call %s hang-up failed: %s", ident, type(error).__name__)
+        self.finish(ident, result)
+
+    # --- terminal events ---------------------------------------------------------------------------------------
+    def finish(self, ident, result):
+        row, end = self.store.call(ident), self.clock()
+        seconds = max(1, min(86400, math.ceil(end - row["answered"])))
+        data = {"call_id": ident, "tenant": row["tenant"], "direction": row["direction"], "number": row["number"],
+                "language": row["language"], "outcome": result.outcome, "transcript": fit(result.transcript),
+                "seconds": seconds, "started_at": int(row["answered"]), "intent_id": row["intent"]}
+        self.close(ident, ["live"], "completed", "call.completed", data,
+                   outcome=result.outcome, reason=result.reason, ended=end, seconds=seconds)
+        self.ended.discard(ident)
+
+    def fail(self, ident, reason):
+        row = self.store.call(ident)
+        data = {"call_id": ident, "tenant": row["tenant"], "direction": row["direction"], "number": row["number"],
+                "reason": reason, "started_at": row["created"], "intent_id": row["intent"]}
+        self.close(ident, ["queued", "dialing"], "failed", "call.failed", data, reason=reason, ended=self.clock())
+
+    def close(self, ident, before, after, kind, data, **values):
+        event = "evt_" + secrets.token_hex(12)
+        body = json.dumps({"id": event, "version": 1, "type": kind, "data": data}, ensure_ascii=False,
+                          separators=(",", ":")).encode()
+        with self.store.tx() as db:
+            if not advance(db, ident, before, after, **values):
+                return
+            db.execute("INSERT INTO events VALUES(?,?,?,?,'pending',0,NULL,?,?)",
+                       (event, ident, kind, body, int(time.time()), int(time.time())))
+        log.info("call %s %s", ident, after)
+        self.deliver(event)
+
+    def sign(self, body):
+        stamp = str(int(time.time()))  # the app checks this against its own clock, so never the call clock
+        mac = hmac.new(self.settings.secret.encode(), stamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+        return {"Content-Type": "application/json", "X-Voice-Time": stamp, "X-Voice-Signature": "sha256=" + mac}
+
+    def deliver(self, event):
+        """POST one event, signed afresh on each attempt. Retries only a timeout, a connection that never
+        opened, or a 5xx, with backoff; a delivered event's body is cleared."""
+        with self.store.tx() as db:
+            row = db.execute("SELECT * FROM events WHERE id=? AND state IN ('pending','undelivered')", (event,)).fetchone()
+        if not row:
+            return None
+        body, status, attempts = row["body"], 0, row["attempts"]
+        for wait in (*BACKOFF, None):
+            attempts += 1
+            try:
+                status = self.http.post(self.settings.app_url + "/api/control-plane/events", content=body,
+                                        headers=self.sign(body)).status_code
+                if status < 500:
+                    break
+            except (httpx.TimeoutException, httpx.ConnectError) as error:
+                status = 0
+                log.warning("event %s attempt %d: %s", event, attempts, type(error).__name__)
+            except httpx.HTTPError as error:
+                status = 0
+                log.warning("event %s not sent: %s", event, type(error).__name__)
+                break
+            if wait is not None:
+                self.sleep(wait)
+        state = "delivered" if 200 <= status < 300 else "rejected" if 300 <= status < 500 else "undelivered"
+        with self.store.tx() as db:
+            db.execute("UPDATE events SET state=?,attempts=?,status=?,updated=?,body=CASE WHEN ?='delivered' "
+                       "THEN NULL ELSE body END WHERE id=?", (state, attempts, status, int(time.time()), state, event))
+        log.info("event %s %s (HTTP %s)", event, state, status or "none")
+        return state
+
+    def recover(self):
+        """At start-up: calls caught mid-flight by a restart go to review (check the provider by call id before
+        acting), and events never delivered are sent again with their original ids."""
+        with self.store.tx() as db:
+            stuck = db.execute("UPDATE calls SET state='review' WHERE state IN ('queued','dialing','live')").rowcount
+            pending = [r["id"] for r in db.execute("SELECT id FROM events WHERE state IN ('pending','undelivered')")]
+        if stuck:
+            log.warning("%d calls were in flight at start-up and need review", stuck)
+        for event in pending:
+            self.spawn(lambda event=event: self.deliver(event))

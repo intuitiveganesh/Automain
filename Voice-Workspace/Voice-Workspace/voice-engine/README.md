@@ -1,0 +1,130 @@
+# Voice engine (pilot)
+
+The Control Plane side of the app's live voice contract ([../saas/CONTROL_PLANE.md](../saas/CONTROL_PLANE.md)): it takes call intents from the app, places and runs the call, and posts a signed `call.completed` or `call.failed` event back. Architecture: **Plivo** (telephony) → **LiveKit** (media, SIP) → **Sarvam** (Hindi, Marathi and English speech) → **Gemini or OpenAI** (the conversation).
+
+**Status.** Off unless configured. The default *fake* mode uses fake providers that never dial, call a vendor or touch the network apart from the event back to the app. *Live* mode needs every vendor key and refuses to start without them. **Every real adapter is unverified against the live API**: they were written from memory of the vendors' REST docs, no account or key exists yet, and tests never call them.
+
+## Run it
+
+Python 3.12, from this folder:
+
+```bash
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements.txt
+.venv/bin/python -m unittest            # 36 tests, no network
+VOICE_ENGINE_TENANT=sandbox VOICE_ENGINE_SECRET=<same as the app's VOICE_CP_SECRET> \
+VOICE_ENGINE_APP_URL=http://127.0.0.1:8133 VOICE_ENGINE_PROFILES=profiles.example.json \
+.venv/bin/python -m engine              # fake mode on 127.0.0.1:8132
+```
+
+Live mode also needs `uv pip install -r requirements-livekit.txt` (the LiveKit SDK, used only to join rooms).
+
+## Endpoints
+
+| Route | Auth | Purpose |
+|---|---|---|
+| `POST /v1/calls` | `Authorization: Bearer VOICE_ENGINE_SECRET` | Accept a call intent (body below). 201 new, 200 for a repeated idempotency key with the same body, 409 for the same key with a different body. 401 bad key, 403 other tenant or no owner approval, 409 inactive profile, 413 over 16 KB, 422 malformed, unknown field, bad number, unknown profile or language. |
+| `GET /v1/calls/{call_id}` | Bearer | `call_id`, `tenant_id`, `test`, `channel`, `direction`, `state`, plus `reason` when failed and `outcome`, `seconds` when completed. |
+| `POST /plivo/{call_id}/{token}/answer` | Plivo signature + per-call token | The callee picked up: starts the agent and answers Plivo with XML that dials `sip:{call_id}@LIVEKIT_SIP_HOST`. |
+| `POST /plivo/{call_id}/{token}/hangup` | same | Before an answer: `call.failed`. During the call: ends it. |
+| `POST /plivo/inbound`, `POST /plivo/inbound/hangup` | Plivo signature | A caller rang the Plivo number (only with `VOICE_ENGINE_INBOUND_PROFILE`; otherwise a short message and hang-up). |
+| `GET /health` | none | `{"mode": "fake"}` or `live`. |
+
+The intent body is exactly what `saas/live.py` (campaign calls) and `saas/connectors.py` (the sim command) send: `tenant`, `direction` (`outbound`), `channel` (`pstn` or `sim`), `to` (E.164, or empty for sim), `test`, `owner_approved`, `reason`, `profile`, optional `language` and `intent_id`, `idempotency_key`. **`test: true` or `channel: "sim"` never reaches telephony, media, speech or the Brain**: the call is stored as `simulated`, nothing else happens and no event is sent (a sim event would be billed by the app as a real call).
+
+### Call states and events
+
+`queued → dialing → live → completed`, or `failed` with reason `no_answer`, `busy`, `failed` or `cancelled` (from Plivo's `CallStatus`). `review` marks calls caught mid-flight by a restart: check Plivo by call id before acting. Each call gets one terminal event, written in the same transaction as its state change (an outbox) and then posted to `{VOICE_ENGINE_APP_URL}/api/control-plane/events`:
+
+- Headers `X-Voice-Time` (Unix seconds) and `X-Voice-Signature` = `sha256=` + hex HMAC-SHA256 with the shared secret over time, `.`, raw body. Signed afresh on every attempt, with the same event id.
+- `call.completed` data is exactly the contract's fields: `call_id`, `tenant`, `direction`, `number`, `language`, `outcome`, `transcript` (trimmed to 500 lines of 2,000 characters and under 256 KB), `seconds` (connected, rounded up, at least 1), `started_at` (when the call was answered), `intent_id`.
+- `call.failed` data: `call_id`, `tenant`, `direction`, `number`, `reason`, `started_at` (when the intent arrived), `intent_id`. **The app records this event but ignores it today** (see contract gaps).
+- Retries on a timeout, a connection that never opened, or a 5xx: 7 attempts with 1, 2, 4, 8, 16 and 32 s between them. A 3xx or 4xx is final (`rejected`). An event still undelivered is sent again at the next start-up. A delivered event's body is cleared from the database.
+
+## Settings
+
+Secrets only from the environment. Logs carry call and event ids, states and HTTP status codes only: never a key, a phone number, audio or what was said. The uvicorn access log is off because webhook paths carry per-call tokens.
+
+| Variable | Needed | Meaning |
+|---|---|---|
+| `VOICE_ENGINE_MODE` | no | `fake` (default) or `live` |
+| `VOICE_ENGINE_TENANT` | yes | The app's `VOICE_CP_TENANT` |
+| `VOICE_ENGINE_SECRET` | yes | The app's `VOICE_CP_SECRET` (16+ characters): Bearer key for intents and HMAC key for events |
+| `VOICE_ENGINE_APP_URL` | yes | App root for events: `https://`, or `http://` only on 127.0.0.1/localhost |
+| `VOICE_ENGINE_PROFILES` | yes | Profiles file (below) |
+| `VOICE_ENGINE_DB` | no | SQLite file, default `data/engine.sqlite3` |
+| `VOICE_ENGINE_PUBLIC_URL` | live | Public `https://` root Plivo calls back on; also the URL webhook signatures are checked against |
+| `VOICE_ENGINE_INBOUND_PROFILE` | no | Profile for inbound calls; inbound is off without it |
+| `VOICE_ENGINE_MAX_SECONDS` | no | Longest call, default 600 (30–3600). Plivo also gets this + 30 s as a hard limit |
+| `VOICE_ENGINE_SILENCE_SECONDS` | no | Silence that ends the call, default 10 (2–60) |
+| `VOICE_ENGINE_HOST`, `VOICE_ENGINE_PORT` | no | Default 127.0.0.1:8132 |
+| `PLIVO_AUTH_ID`, `PLIVO_AUTH_TOKEN`, `PLIVO_FROM_NUMBER` | live | Plivo account and the caller ID to dial from |
+| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_SIP_HOST` | live | LiveKit project (`wss://…`), API key pair and its SIP host |
+| `SARVAM_API_KEY` | live | Sarvam; optional `SARVAM_STT_MODEL` (default `saarika:v2.5`), `SARVAM_TTS_MODEL` (`bulbul:v2`), `SARVAM_SPEAKER` (`anushka`) |
+| `GEMINI_API_KEY` / `OPENAI_API_KEY` | live, per model used | Only for the models the profiles name; optional `GEMINI_MODEL` (default `gemini-2.5-flash`), `OPENAI_MODEL` (`gpt-4o-mini`) |
+
+### Profiles
+
+The intent names a `profile` (the app's `VOICE_CP_PROFILE`, default `assistant@draft`). The profiles file maps each name to the app's saved agent config (`name`, `provider`, `model` `Gemini` or `OpenAI`, `active`, `greeting`, `answer`, `knowledge`, `escalation`) plus the workspace's `languages` and `outcomes` names; `outcomes` must include `Escalated` and every language must be English, Hindi or Marathi. See [profiles.example.json](profiles.example.json) (fictional). The engine refuses to start on an invalid file. **Today the file is copied by hand from the app**: edits in the app do not reach the engine until it is updated and the engine restarted.
+
+## The conversation and which parts are AI
+
+`engine/agent.py`, per answered call, in the intent's language:
+
+1. Say the profile's greeting. Then each caller turn is heard (Sarvam speech-to-text) and handled in this order:
+2. **Escalation rules (deterministic).** An escalation keyword, or no matching answer when "escalate when unanswered" is on, says the app's own handoff line and ends the call as `Escalated`.
+3. **Goodbye (deterministic).** A goodbye word ends the call with a farewell. Word lists: English `bye`, `goodbye`; Hindi `अलविदा`, `बाय`; Marathi `बाय`, `निरोप` (to confirm).
+4. **Approved answers (deterministic).** The answer whose keywords the caller uses most is said word for word. Matching is `engine/knowledge.py`, a byte-for-byte copy of `saas/knowledge.py` (a test fails if they drift), so it behaves exactly like the app's practice calls, including Devanagari suffixes (फीस matches फीसबद्दल).
+5. **The Brain (AI).** Only when none of the above applies, Gemini or OpenAI answers inside a system prompt built from the agent: the approved answers, the fallback answer, "never invent fees, prices, dates, times, names, offers or policies", and "reply HANDOFF when unsure". `HANDOFF`, an error or a timeout escalates. A reply with a number that the approved text does not contain, an empty reply or one over 400 characters is replaced by the fallback answer.
+6. The call also ends on silence (`VOICE_ENGINE_SILENCE_SECONDS`), the caller hanging up, or `VOICE_ENGINE_MAX_SECONDS`. A speech or media failure ends it as `Escalated`, keeping the transcript so far.
+7. **Outcome (AI suggests, code decides).** An escalated call is `Escalated`. Otherwise the Brain suggests one outcome name; it is kept only if it is exactly one of the workspace's names, else `Escalated`.
+
+The AI parts are therefore the free-form answers in step 5 and the outcome suggestion in step 7. Approved answers and escalation rules always win.
+
+## Real wiring (runbook, unverified)
+
+```
+outbound: app campaign run -> POST /v1/calls -> Plivo Call API -> callee answers
+          -> Plivo answer_url (this service) -> <Dial><User>sip:{call_id}@LIVEKIT_SIP_HOST</User></Dial>
+inbound:  caller -> Plivo number -> Plivo application answer_url /plivo/inbound -> same <Dial>
+both:     LiveKit SIP inbound trunk -> dispatch rule -> room {call_id} <- agent (this process) joins,
+          hears the phone participant, Sarvam STT -> rules / answers / Brain -> Sarvam TTS -> track
+          end -> Plivo hang-up -> signed event -> app /api/control-plane/events
+```
+
+1. **Plivo.** Buy or port an Indian number; complete Plivo's KYC and any TRAI/DLT registration Plivo requires for outbound calling. Set `PLIVO_FROM_NUMBER`. For inbound, create a Plivo application with answer URL `{PUBLIC_URL}/plivo/inbound` and hangup URL `{PUBLIC_URL}/plivo/inbound/hangup` (POST) and attach the number. Outbound calls carry their own per-call answer and hangup URLs.
+2. **LiveKit.** Create a project (LiveKit Cloud or self-hosted with the SIP service). Create a SIP **inbound trunk** that accepts calls from Plivo's SIP signalling addresses (and, if possible, digest auth), and a **dispatch rule** that puts each call in the room named by the dialled SIP user, which is the engine's `call_id`. In LiveKit's terms this is probably a callee-based rule with an empty or matching room prefix: confirm, because the engine creates and joins the room `{call_id}`. Set `LIVEKIT_URL`, the API key pair, and `LIVEKIT_SIP_HOST` (the project's SIP domain). An alternative, not built, is LiveKit's outbound trunk dialling through Plivo's SIP trunking (Zentrunk) with `CreateSIPParticipant`, which would replace the Plivo Call API leg.
+3. **Agent worker.** In this pilot the agent runs in a thread of this service per call. It needs the optional LiveKit SDK; turn-taking is a plain loudness check (0.8 s of quiet ends a turn) and there is no barge-in.
+4. **Sarvam and the Brain.** Set `SARVAM_API_KEY` and the key for each model the profiles name. The engine asks Sarvam for 16 kHz WAV so it can be played into LiveKit unchanged.
+5. **Public URL.** Serve this service behind TLS at `VOICE_ENGINE_PUBLIC_URL` (Plivo webhooks) and give the app that root as `VOICE_CP_URL`. Plivo webhooks are checked with signature V2 over that public URL and the per-call path token.
+6. **The app.** Set `VOICE_LIVE_CALLS=1` and the `VOICE_CP_*` binding with the same tenant and secret as here.
+
+### Against the app locally
+
+The engine sends events to `http://127.0.0.1:<port>` (loopback http is allowed). The app only posts intents to an `https://` `VOICE_CP_URL` with certificate checks and `trust_env=False`, so a plain local engine cannot receive the app's intents without a TLS endpoint whose certificate the app's httpx trusts. Two ways that work today:
+
+- **In-process (tested):** `tests/test_with_app.py` runs the real app and this engine as TestClients: a campaign run in the app posts intents through `saas/live.py`, the fake call runs, and the app's own event handler verifies the signature and records the call.
+- **Two processes, engine to app:** start the app on 8133 with `VOICE_LIVE_CALLS=1` and the `VOICE_CP_*` binding, start the engine in fake mode with `VOICE_ENGINE_APP_URL=http://127.0.0.1:8133`, and post an intent to the engine with curl (as the app would). The app records the call. Without an `intent_id` the app files it as an outbound call without a campaign, escalated with that reason.
+
+In fake mode call ids start `c_fake_` and every call says the default script ("What are the fees?", "Thank you, bye"). **The app bills fake calls like real ones** (1 second each), so point fake mode only at a practice workspace.
+
+## Data
+
+Its own SQLite file (`VOICE_ENGINE_DB`). `calls`: id, tenant, idempotency key and a hash of the intent, direction, channel, test flag, the full number (needed to dial and to report), language, profile, intent id, the per-call webhook token, state, reason, outcome, provider call id, times and connected seconds. `events`: id, call, type, body (until delivered), state, attempts, last HTTP status. No audio is stored. There is no purge yet: numbers stay in `calls` (see later list).
+
+## Unverified
+
+Everything in `engine/real.py`: Plivo Call create/delete fields, the number format without `+`, `time_limit`, `CallStatus` values and signature V2; LiveKit's Twirp `CreateRoom`, the JWT grant names, SIP trunk and dispatch rule behaviour, and the Python SDK calls (`Room`, `AudioStream`, `AudioSource`, `capture_frame`, `wait_for_playout`); Sarvam's endpoints, model names, speakers, `speech_sample_rate` and response fields; Gemini `generateContent` and OpenAI Chat Completions fields and default model names. The loudness threshold and turn timings are guesses. The whole contract is itself a proposal (CONTROL_PLANE.md).
+
+## Costs
+
+Per-minute costs to confirm with vendors before any pricing decision: Plivo outbound and inbound per minute to Indian mobiles and the number rental; LiveKit SIP and agent minutes (Cloud) or hosting; Sarvam per audio minute (STT) and per character (TTS); Gemini or OpenAI per token. Nothing here has been measured.
+
+## Contract gaps found
+
+1. **`call.failed` is not processed by the app**: it is stored and answered `{"ignored": true}`, so a no-answer or busy campaign row stays `dialing` (listed as not covered in CONTROL_PLANE.md). Needs app work.
+2. **The intent does not name the app's agent or its version.** Every campaign uses the one engine profile named by `VOICE_CP_PROFILE`, and approved answers reach the engine only by copying them into the profiles file.
+3. **A repeated idempotency key with a different body** gets 409 here; the contract says "return the original call". The same body does return the original call.
+4. **No insight in the event.** The app stores which approved answer was used, or why a call was escalated, for practice calls only; the event has no field for it.
+5. `started_at` is not defined in the contract; the engine sends the answer time for completed calls.
+6. Inbound calls have no language choice; they use the inbound profile's first language.
