@@ -184,7 +184,8 @@ def simulate(db, space, actor, data, campaign=None):
     contact = record(db, "leads", space, data.lead)
     if campaign:
         require(config["active"] and contact["voice"], "Campaign needs an active agent and opt-in", 403)
-    solution = solutions.check(db, space, "language", data.language)
+    # A saved campaign keeps its recorded language even if it was later removed from the list.
+    solution = solutions.resolve(db, space) if campaign else solutions.check(db, space, "language", data.language)
     require(data.outcome in solution["outcomes"], "Unsupported outcome", 422)
     name, insight = data.outcome, None
     if data.question:

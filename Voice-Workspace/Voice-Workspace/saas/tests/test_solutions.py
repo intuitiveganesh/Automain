@@ -196,3 +196,20 @@ class ShippedPacks(Base):
             self.assertEqual(s["solution"]["pack_name"], pack.name)
             for outcome in pack.outcomes:
                 self.assertIn(outcome, s["solution"]["outcomes"])
+
+
+class CampaignLanguage(Base):
+    def test_saved_campaign_keeps_its_language(self):
+        s = self.client.get(self.url).json()
+        lead = self.client.post(self.url + "/leads", json=dict(name="L", reference="l-1", voice=True, whatsapp=False,
+                                                                evidence="Practice form")).json()["id"]
+        body = dict(name="Hindi batch", agent=s["agents"][0]["id"], language="Hindi", leads=[lead])
+        campaign = self.client.post(self.url + "/campaigns", json=body, headers={"Idempotency-Key": "c"}).json()["id"]
+        sol = s["solution"]
+        edit = {"languages": ["English", "Marathi"], "outcomes": sol["outcomes"], "version": sol["version"]}
+        self.assertEqual(self.client.put(self.url + "/solution", json=edit).status_code, 200)
+        r = self.client.post(self.url + "/campaigns/" + campaign + "/run", headers={"Idempotency-Key": "r"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual([c["language"] for c in self.client.get(self.url).json()["calls"]], ["Hindi"])
+        r = self.client.post(self.url + "/campaigns", json=dict(body, name="New"), headers={"Idempotency-Key": "n"})
+        self.assertEqual(r.status_code, 422)  # new work uses the current list
