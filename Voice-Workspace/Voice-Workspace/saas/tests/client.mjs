@@ -98,6 +98,12 @@ try {
     assert.equal(app.state().balance.remaining,17818);
     await click('go:6');
     await click('go:7');
+    await click('solution');
+    await send({languages:'English\nMarathi\nHindi\nTamil','next:0':'Return the call','due:0':'1','next:1':'Confirm visit','due:1':'1',
+        'next:2':'','due:2':'0','next:3':'Human handoff','due:3':'0','priority:3':'on',newname:'Quote sent','next:new':'Send quote','due:new':'2'});
+    assert(app.state().solution.languages.includes('Tamil'));
+    assert.equal(app.state().solution.outcomes['Quote sent'].due,7200);
+    assert(el('workspace').innerHTML.includes('Quote sent'));
     await click('admin');
     await click('hold:'+app.state().workspace.id+':pause');
     await send({reason:'Practice suspension'});

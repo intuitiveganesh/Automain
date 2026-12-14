@@ -14,11 +14,9 @@ check=(label,k,v)=>`<label><input name="${k}" type="checkbox" ${v?'checked':''}>
 info=(s,c='')=>`<div class="feature ${c}">${s}</div>`,card=s=>`<section class="card inner">${s}</section>`,empty=s=>`<div class="empty">${s}</div>`,head=(s,p,b='')=>`<div class="row pagehead"><div><h1>${s}</h1><p class="sub">${p}</p></div>${b}</div>`,
 
 titles=['Overview','AI agents','Calls','Leads','Campaigns','Automations','Billing','Settings'],
-outcomes=['Callback','Booked','Answered','Escalated'],
-languages=['English','Marathi','Hindi'],
-actions={whatsapp:'WhatsApp confirmation',sheets:'Google Sheets row',crm:'CRM / HubSpot sync'},
+// Languages, outcomes, actions and templates come from the workspace's solution catalog.
+outcomes=()=>Object.keys(t.solution.outcomes), languages=()=>t.solution.languages, actions=()=>t.solution.actions,
 providers=['LiveKit','Bolna','OmniDimension'], models=['Gemini','OpenAI'],
-templates=['Admissions counsellor','AI receptionist','Lead follow-up'],
 dur=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0'),
 money=n=>'₹'+(n/100).toLocaleString('en-IN'),
 stamp=t=>new Date(t*1000).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'}),
@@ -111,11 +109,15 @@ async function refresh(next=page,message=''){
     }
     go(next); if(message) notify(message);
 }
-function newSpace(){
-    panel('Business setup',field('Business name','name')+sel('Trial plan','plan',['Reception · 100 min','Admissions · 250 min'],1)+
+async function newSpace(){
+    const {packs,plans}=await api('/api/solutions'), names=Object.keys(plans);
+    panel('Business setup',field('Business name','name')+
+        sel('Industry','pack',['General',...packs.map(p=>p.name)],0)+
+        sel('Trial plan','plan',names.map(n=>n+' · '+plans[n].seconds/60+' min'),Math.min(1,names.length-1))+
         info('30 days of practice minutes. You’ll start with one editable agent. No payment required.','blue'),
         'Create workspace',async x=>{
-            const space=await api('/api/spaces','POST',{name:x.name,plan:+x.plan?'Admissions':'Reception'});
+            const pack=+x.pack?packs[x.pack-1].id:'default';
+            const space=await api('/api/spaces','POST',{name:x.name,plan:names[+x.plan||0],pack});
             await boot(space.id);
         });
 }
@@ -193,8 +195,9 @@ function agents(){
         <div class="sp">${info('All calls are scripted practice. Provider choices are saved as preferences. The sandbox bridge uses the draft profile configured on the server.','blue')}</div>`;
 }
 function editAgent(id,template=0){
-    const a=by(t.agents,id)||{name:templates[template],greeting:'Hello, I am the AI assistant at '+t.workspace.name+'. How can I help?',
-        answer:'A member of our team will confirm.',provider:'LiveKit',model:'Gemini',active:true,version:0};
+    const tpl=t.solution.templates[template]||t.solution.templates[0];
+    const a=by(t.agents,id)||{name:tpl.name,greeting:tpl.greeting.replaceAll('{business}',t.workspace.name),
+        answer:tpl.answer,provider:'LiveKit',model:'Gemini',active:true,version:0};
     panel('Agent settings',field('Agent name','name',a.name)+area('Opening line','greeting',a.greeting)+area('Approved answer','answer',a.answer)+
         sel('Provider preference','provider',providers,providers.indexOf(a.provider))+sel('LiveKit model','model',models,models.indexOf(a.model))+
         check('Active for campaigns','active',a.active),'Save agent',async x=>{
@@ -237,9 +240,9 @@ function test(id){
     if(!t.leads.length)return panel('Add a sample caller',info('Add a contact first. Each test is linked to a lead.')+btn('Add lead','lead','primary',11));
     panel('Test call',info('Scripted test · 91 seconds of practice credit. No dialling or messages.','blue')+
         sel('Agent','agent',t.agents.map(a=>a.name),Math.max(0,t.agents.findIndex(a=>a.id===id)))+
-        sel('Lead','lead',t.leads.map(l=>l.name+' · '+l.reference),0)+sel('Caller language','language',languages,1)+
-        sel('Example outcome','outcome',outcomes,0),'Run simulation',async (x,key)=>{
-            const c=await post('/calls',{lead:t.leads[x.lead].id,agent:t.agents[x.agent].id,language:languages[x.language],outcome:outcomes[x.outcome]},key);
+        sel('Lead','lead',t.leads.map(l=>l.name+' · '+l.reference),0)+sel('Caller language','language',languages(),Math.min(1,languages().length-1))+
+        sel('Example outcome','outcome',outcomes(),0),'Run simulation',async (x,key)=>{
+            const c=await post('/calls',{lead:t.leads[x.lead].id,agent:t.agents[x.agent].id,language:languages()[x.language],outcome:outcomes()[x.outcome]},key);
             await refresh(2);await detail(c.id);
         });
 }
@@ -267,12 +270,12 @@ function campaigns(){
 function campaign(){
     const eligible=t.leads.filter(l=>l.voice), active=t.agents.filter(a=>a.active);
     if(!active.length||!eligible.length)return panel('Before you start',info('An active agent and at least one voice opt-in are required.')+btn('Review agents','go:1')+btn('Review leads','go:3'));
-    panel('New campaign',field('Campaign name','name')+sel('Active agent','agent',active.map(a=>a.name),0)+sel('Language','language',languages,0)+
+    panel('New campaign',field('Campaign name','name')+sel('Active agent','agent',active.map(a=>a.name),0)+sel('Language','language',languages(),0)+
         '<h3>Audience · up to 100</h3><div class="ticklist">'+eligible.map((l,i)=>`<label><input name="audience" type="checkbox" value="${i}">${esc(l.name)} · ${esc(l.reference)}</label>`).join('')+'</div>',
         'Save draft',async (x,key,form)=>{
             const leads=form.getAll('audience').map(i=>eligible[i].id);
             if(!leads.length)throw Error('Choose at least one contact');
-            await post('/campaigns',{name:x.name,leads,language:languages[x.language],agent:active[x.agent].id},key);
+            await post('/campaigns',{name:x.name,leads,language:languages()[x.language],agent:active[x.agent].id},key);
             await refresh(4);
         });
 }
@@ -286,21 +289,21 @@ function batch(id,action){
         });
 }
 function jobRow(j){
-    return item(actions[j.action],j.status+' · '+j.attempts+' attempts',
+    return item(actions()[j.action]||j.action,j.status+' · '+j.attempts+' attempts',
         ['queued','failed'].includes(j.status)?btn('Review','job:'+j.id,'link'):badge(j.status));
 }
 function automations(){
     return head('Automations','Choose what to queue after a completed call.',btn('Edit rules','rules','primary',7))+
-        `<div class="three">${Object.entries(actions).map(([k,n],i)=>card(`<div class="row">${tile([18,21,3][i],['green','blue','violet'][i])}${pill(t.workspace.actions.includes(k)?'On':'Off')}</div><h3 class="sp">${n}</h3>`)).join('')}</div>
+        `<div class="three">${Object.entries(actions()).map(([k,n],i)=>card(`<div class="row">${tile([18,21,3][i%3],['green','blue','violet'][i%3])}${pill(t.workspace.actions.includes(k)?'On':'Off')}</div><h3 class="sp">${n}</h3>`)).join('')}</div>
         <div class="card inner sp"><h2>Practice queue</h2><p class="sub">Delivery outcomes here are simulations. n8n staging runs separately.</p>
         ${t.jobs.map(j=>`<div class="cut sm">${btn('Open call · '+nameOf(by(t.calls,j.call).lead),'detail:'+j.call,'link')}${jobRow(j)}</div>`).join('')||empty('No actions yet.')}</div>`;
 }
 function rules(){
     panel('Workspace controls',check('Pause all practice calls','paused',t.workspace.paused)+
-        '<h3>Queue these actions</h3>'+Object.entries(actions).map(([k,n])=>check(n,k,t.workspace.actions.includes(k))).join('')+
+        '<h3>Queue these actions</h3>'+Object.entries(actions()).map(([k,n])=>check(n,k,t.workspace.actions.includes(k))).join('')+
         info('WhatsApp also needs a separate opt-in. Disabled actions will be suppressed at delivery.'),
         'Save settings',async x=>{
-            await api(base()+'/settings','PUT',{paused:!!x.paused,actions:Object.keys(actions).filter(k=>x[k])});
+            await api(base()+'/settings','PUT',{paused:!!x.paused,actions:Object.keys(actions()).filter(k=>x[k])});
             await refresh(page,'Settings saved');
         });
 }
@@ -341,9 +344,40 @@ function settings(){
         <div class="item">Timezone <b>Asia/Kolkata</b></div>
         <div class="item">Your role ${badge(t.role)}</div>
         <div class="actions sp">${btn('Switch business','spaces')}${owner()?btn('Workspace controls','rules','link'):''}</div>`)}
+        ${card(`<div class="row"><h2>Languages and outcomes</h2>${owner()?btn('Edit','solution','link'):''}</div>
+        <p class="sub">Industry · ${esc(t.solution.pack_name)}</p>
+        <div class="line sp">${languages().map(l=>pill(l)).join('')}</div>
+        ${Object.entries(t.solution.outcomes).map(([n,o])=>item(n,o.next?o.next+' · '+(o.due?'due in '+o.due/3600+' h':'due now'):'No follow-up task',o.priority?pill('Priority','red'):'')).join('')}`)}
         ${card(`<div class="row"><h2>Members</h2>${owner()?btn('Invite staff','invite','link',11):''}</div>`+t.members.map(m=>
             item(m.name,m.role,owner()&&m.role==='staff'?btn('Revoke','revoke:'+m.id,'link'):av(m.name))).join(''))}</div>
         ${owner()?`<div class="card inner sp"><h2>Recent activity</h2>${t.audit.map(a=>item(a.event,stamp(a.at),pill(by(t.members,a.actor)?.name||'System'))).join('')}</div>`:''}`;
+}
+// Owner edit of the workspace's languages and outcomes. Built-in outcomes stay because calls reference them.
+const builtIn=['Callback','Booked','Answered','Escalated'];
+function outcomeRow(key,o,label){
+    return `<fieldset class="cut"><legend>${label}</legend>
+        <label>Next step · leave empty for no task<input name="next:${key}" maxlength="100" value="${esc(o.next)}"></label>
+        <label>Due in hours<input name="due:${key}" type="number" min="0" max="720" step="0.25" value="${o.due/3600}"></label>
+        ${check('Counts as priority','priority:'+key,o.priority)}</fieldset>`;
+}
+function solution(){
+    const list=Object.entries(t.solution.outcomes);
+    panel('Languages and outcomes',area('Languages · one per line','languages',languages().join('\n'))+
+        '<h3>Call outcomes</h3>'+list.map(([n,o],i)=>outcomeRow(i,o,esc(n))+
+            (builtIn.includes(n)?'':check('Remove '+esc(n),'remove:'+i,false))).join('')+
+        '<h3>Add an outcome</h3><label>Outcome name<input name="newname" maxlength="40"></label>'+
+        outcomeRow('new',{next:'',due:3600,priority:false},'New outcome')+
+        info('Existing calls keep their recorded outcome. Prompts for new languages use a generic practice line.'),
+        'Save',async x=>{
+            const result={}, hours=k=>Math.round(Number(x['due:'+k]||0)*3600);
+            const spec=k=>({next:(x['next:'+k]||'').trim(),due:hours(k),priority:!!x['priority:'+k]});
+            list.forEach(([n],i)=>{if(!x['remove:'+i])result[n]=spec(i)});
+            const name=(x.newname||'').trim();
+            if(name){if(result[name])throw Error('That outcome already exists');result[name]=spec('new')}
+            const langs=[...new Set(x.languages.split('\n').map(s=>s.trim()).filter(Boolean))];
+            await api(base()+'/solution','PUT',{languages:langs,outcomes:result,version:t.solution.version});
+            await refresh(7,'Languages and outcomes saved');
+        });
 }
 // Explicit handler map keeps user content out of executable code.
 const handlers={
@@ -352,7 +386,8 @@ const handlers={
     join:()=>panel('Join workspace',field('Invitation code','code','','password'),'Join',async x=>await boot((await api('/api/join','POST',x)).id)),
     go,spaces,newSpace,switch:id=>boot(id),refresh:()=>refresh(page,'Updated'),
     more:()=>panel('Workspace menu','<div>'+nav()+'</div>'+btn('Refresh','refresh')+btn('Switch workspace','spaces')+btn('Sign out','logout')),
-    templates:()=>panel('Choose a template',templates.map((v,i)=>btn(v,'template:'+i,'',1)).join('')),
+    templates:()=>panel('Choose a template',t.solution.templates.map((v,i)=>btn(`<span><b>${esc(v.name)}</b><small>${esc(v.description)}</small></span>`,'template:'+i,'entry',1)).join('')),
+    solution,
     template:i=>editAgent('',i),agent:editAgent,lead:editLead,test,detail,task:editTask,
     tasks:()=>panel('Follow-ups',tasksHTML(t.tasks)),campaign,batch,
     results:id=>panel('Campaign results',callRows(t.calls.filter(c=>c.campaign===id))),

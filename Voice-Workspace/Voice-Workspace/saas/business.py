@@ -6,12 +6,13 @@ from fastapi import APIRouter, Request
 from pydantic import Field
 
 import billing
-from core import (CATALOG, PREFIX, Input, Language, Note, Text, audit, member, now, once,
+import solutions
+from core import (PREFIX, Input, Label, Language, Note, Text, audit, member, now, once,
                   one, record, require, rows, tx, uid)
 
 router = APIRouter()
 DURATION = 91
-Outcome = Literal["Callback", "Booked", "Answered", "Escalated"]
+Outcome = Label
 
 
 class Agent(Input):
@@ -68,7 +69,7 @@ def snapshot(request: Request, space: str):
         for agent in agents:
             agent.update(json.loads(agent.pop("config")))
         data = {
-            "workspace": ws, "agents": agents, "role": user["role"],
+            "workspace": ws, "agents": agents, "role": user["role"], "solution": solutions.resolve(db, space),
             "members": rows(db, "SELECT id,name,role FROM team JOIN users ON team.user=users.id WHERE space=?", space),
             "balance": billing.funds(db, space),
             "leads": rows(db, "SELECT * FROM leads WHERE space=? ORDER BY updated DESC,rowid DESC", space),
@@ -78,7 +79,7 @@ def snapshot(request: Request, space: str):
         }
         if owner:
             data.update(
-                catalog=CATALOG,
+                catalog=solutions.prices(),
                 campaigns=rows(db, """SELECT c.*,count(*) total,sum(a.state='queued') pending,
                                sum(a.state='done') done,sum(a.state='excluded') excluded FROM campaigns c
                                JOIN audience a ON c.id=a.campaign AND c.space=a.space WHERE c.space=?
@@ -149,14 +150,6 @@ def task(request: Request, space: str, ident: str, data: Task):
         return {"id": ident}
 
 
-PROMPTS = {
-    "English": ["Please call me later.", "I would like a visit.", "What are your hours?", "Can I speak to someone?"],
-    "Hindi": ["बाद में फोन करेंगे?", "मुझे मिलने का समय चाहिए।", "समय क्या है?", "किसी से बात करनी है।"],
-    "Marathi": ["मला नंतर फोन कराल का?", "मला भेट ठरवायची आहे.", "वेळ काय आहे?", "प्रतिनिधीशी बोलायचे आहे."],
-}
-NEXT = {"Callback":"Return the call", "Booked":"Confirm visit", "Answered":"", "Escalated":"Human handoff"}
-
-
 def simulate(db, space, actor, data, campaign=None):
     ws = one(db, "SELECT * FROM spaces WHERE id=?", space)
     require(not ws["paused"] and not db.execute("SELECT 1 FROM holds WHERE space=?", (space,)).fetchone(),
@@ -166,17 +159,20 @@ def simulate(db, space, actor, data, campaign=None):
     contact = record(db, "leads", space, data.lead)
     if campaign:
         require(config["active"] and contact["voice"], "Campaign needs an active agent and opt-in", 403)
+    solution = solutions.check(db, space, "language", data.language)
+    require(data.outcome in solution["outcomes"], "Unsupported outcome", 422)
+    outcome = solution["outcomes"][data.outcome]
     ident = uid()
     billing.debit(db, space, ident, DURATION)
-    next_task = NEXT[data.outcome]
-    transcript = [config["greeting"], PROMPTS[data.language][list(NEXT).index(data.outcome)],
+    next_task = outcome["next"]
+    transcript = [config["greeting"], solutions.prompt(solution, data.language, data.outcome),
                   "Our team will follow up." if next_task else config["answer"]]
     db.execute("INSERT INTO calls VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                (space, ident, data.lead, data.agent, a["version"], a["config"], campaign,
                 data.language, data.outcome, json.dumps(transcript), DURATION, now()))
     if next_task:
         db.execute("INSERT INTO tasks(space,id,call,owner,note,due) VALUES(?,?,?,?,?,?)",
-                   (space, uid(), ident, actor, next_task, now() + (0 if data.outcome == "Escalated" else 3600)))
+                   (space, uid(), ident, actor, next_task, now() + outcome["due"]))
     for action in json.loads(ws["actions"]):
         if action != "whatsapp" or contact["whatsapp"]:
             db.execute("INSERT INTO jobs(space,id,call,action,due) VALUES(?,?,?,?,?)",
@@ -213,6 +209,7 @@ def campaign(request: Request, space: str, data: Campaign):
         def create():
             ident = uid()
             record(db, "agents", space, data.agent)
+            solutions.check(db, space, "language", data.language)
             db.execute("INSERT INTO campaigns VALUES(?,?,?,?,?,'draft',?)",
                        (space, ident, data.name, data.agent, data.language, now()))
             for lead_id in set(data.leads):

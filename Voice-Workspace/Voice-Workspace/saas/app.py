@@ -12,11 +12,13 @@ import identity
 import billing
 import business
 import connectors
+import solutions
 
 
 @asynccontextmanager
 async def lifespan(app):
     core.init()
+    solutions.catalog()
     yield
 
 
@@ -65,5 +67,6 @@ app.include_router(identity.router)
 app.include_router(billing.router)
 app.include_router(business.router)
 app.include_router(connectors.router)
+app.include_router(solutions.router)
 app.mount("/", StaticFiles(directory=core.ROOT / "static", html=True), name="web")
 

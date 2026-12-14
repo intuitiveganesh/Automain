@@ -9,7 +9,8 @@ from typing import Annotated
 from fastapi import APIRouter, Request, Response
 from pydantic import Field, StringConstraints
 
-from core import (CATALOG, COOKIE, PREFIX, Action, Input, Plan, Text, audit, digest,
+import solutions
+from core import (COOKIE, PREFIX, Action, Input, Label, Plan, Text, audit, digest,
                   member, now, one, require, rows, signed_in, tx, uid)
 
 router = APIRouter()
@@ -29,6 +30,7 @@ class Signup(Login):
 class Workspace(Input):
     name: Text
     plan: Plan
+    pack: Label = "default"
 
 
 class Invite(Input):
@@ -136,17 +138,21 @@ def accept(request: Request, data: Code):
 def onboard(request: Request, data: Workspace):
     with tx() as db:
         user = signed_in(db, request)["id"]
+        plan = solutions.plans().get(data.plan)
+        require(plan and plan["kind"] == "base", "Unknown plan", 422)
+        solutions.pack(data.pack)
         sid = uid()
         db.execute("INSERT INTO spaces(id,name,created) VALUES(?,?,?)", (sid, data.name, now()))
         db.execute("INSERT INTO team VALUES(?,?,'owner')", (sid, user))
-        _, seconds, days = CATALOG[data.plan]
+        seconds, days = plan["seconds"], plan["days"]
         db.execute("INSERT INTO grants VALUES(?,?,?,?,?)", (sid, "trial", data.plan, seconds, now()+days*86400))
         db.execute("INSERT INTO ledger VALUES(?,?,?,?)", (sid, "trial", seconds, now()))
-        config = {"name": "Admissions counsellor" if data.plan == "Admissions" else "AI receptionist",
-                  "greeting": "Hello, I am the AI assistant at " + data.name + ". How may I help?",
-                  "answer": "Let me ask the team to confirm that for you.", "active": True,
-                  "provider": "LiveKit", "model": "Gemini"}
+        config = solutions.template_agent(data.pack, data.name, data.plan)
         db.execute("INSERT INTO agents VALUES(?,?,1,?)", (sid, uid(), json.dumps(config)))
+        db.execute("INSERT INTO solutions VALUES(?,?,'{}',1)", (sid, data.pack))
+        for lead in solutions.sample_leads(data.pack):
+            db.execute("""INSERT INTO leads(space,id,name,reference,voice,whatsapp,note,version,updated)
+                          VALUES(?,?,?,?,0,0,?,1,?)""", (sid, uid(), lead.name, lead.reference, lead.note, now()))
         audit(db, sid, user, "workspace.created", sid)
         return {"id": sid}
 
@@ -179,6 +185,8 @@ def revoke(request: Request, space: str, ident: str):
 def settings(request: Request, space: str, data: Settings):
     with tx() as db:
         user = member(db, request, space, True)
+        for action in data.actions:
+            solutions.check(db, space, "action", action)
         db.execute("UPDATE spaces SET actions=?,paused=? WHERE id=?",
                    (json.dumps(sorted(set(data.actions))), data.paused, space))
         audit(db, space, user["id"], "workspace.settings", str(data.paused))

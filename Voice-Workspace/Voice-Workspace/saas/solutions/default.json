@@ -1,0 +1,32 @@
+{
+  "languages": ["English", "Marathi", "Hindi"],
+  "outcomes": {
+    "Callback": {"next": "Return the call", "due": 3600, "priority": false},
+    "Booked": {"next": "Confirm visit", "due": 3600, "priority": false},
+    "Answered": {"next": "", "due": 0, "priority": false},
+    "Escalated": {"next": "Human handoff", "due": 0, "priority": true}
+  },
+  "actions": {
+    "whatsapp": "WhatsApp confirmation",
+    "sheets": "Google Sheets row",
+    "crm": "CRM / HubSpot sync"
+  },
+  "plans": {
+    "Reception": {"paise": 149900, "seconds": 6000, "days": 30, "kind": "base"},
+    "Admissions": {"paise": 249900, "seconds": 15000, "days": 30, "kind": "base"},
+    "Pack": {"paise": 39900, "seconds": 3000, "days": 90, "kind": "pack"}
+  },
+  "templates": [
+    {"id": "admissions", "name": "Admissions counsellor", "description": "Answer course questions and book counselling.",
+     "greeting": "Hello, I am the AI assistant at {business}. How can I help?", "answer": "A member of our team will confirm."},
+    {"id": "receptionist", "name": "AI receptionist", "description": "Handle enquiries and pass urgent requests to staff.",
+     "greeting": "Hello, I am the AI assistant at {business}. How can I help?", "answer": "A member of our team will confirm."},
+    {"id": "lead-follow-up", "name": "Lead follow-up", "description": "Call opted-in leads and record the next step.",
+     "greeting": "Hello, I am the AI assistant at {business}. How can I help?", "answer": "A member of our team will confirm."}
+  ],
+  "prompts": {
+    "English": {"Callback": "Please call me later.", "Booked": "I would like a visit.", "Answered": "What are your hours?", "Escalated": "Can I speak to someone?"},
+    "Hindi": {"Callback": "बाद में फोन करेंगे?", "Booked": "मुझे मिलने का समय चाहिए।", "Answered": "समय क्या है?", "Escalated": "किसी से बात करनी है।"},
+    "Marathi": {"Callback": "मला नंतर फोन कराल का?", "Booked": "मला भेट ठरवायची आहे.", "Answered": "वेळ काय आहे?", "Escalated": "प्रतिनिधीशी बोलायचे आहे."}
+  }
+}

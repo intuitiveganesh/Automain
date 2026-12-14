@@ -66,6 +66,10 @@ CREATE TABLE IF NOT EXISTS requests(
  PRIMARY KEY(space,user,operation,key));
 CREATE TABLE IF NOT EXISTS audit(
  space TEXT REFERENCES spaces, actor TEXT, event TEXT, target TEXT, at INTEGER);
+-- Solutions catalog: the workspace's industry pack and its own language and outcome edits.
+CREATE TABLE IF NOT EXISTS solutions(
+ space TEXT PRIMARY KEY REFERENCES spaces, pack TEXT NOT NULL, config TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+-- End solutions catalog.
 CREATE INDEX IF NOT EXISTS history ON calls(space,created DESC);
 CREATE INDEX IF NOT EXISTS due_jobs ON jobs(status,due);
 CREATE INDEX IF NOT EXISTS pending ON tasks(space,closed,due);

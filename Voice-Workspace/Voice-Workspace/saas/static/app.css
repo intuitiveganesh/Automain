@@ -325,3 +325,6 @@ button{overflow-wrap:anywhere}
 }
 
 
+
+fieldset{border:1px solid var(--line);border-radius:12px;padding:10px 14px 12px;margin:0 0 12px;min-width:0}
+legend{font-weight:650;padding:0 6px}

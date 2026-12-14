@@ -3,19 +3,19 @@ import hashlib
 import hmac
 import json
 import os
-from typing import Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 
-from core import (CATALOG, PREFIX, Input, audit, member, now, once, one, record,
+import solutions
+from core import (PREFIX, Input, Label, audit, member, now, once, one, record,
                   require, rows, tx, uid)
 
 router = APIRouter()
 
 
 class Purchase(Input):
-    item: Literal["Reception", "Admissions", "Pack"]
+    item: Label
 
 
 class Practice(Input):
@@ -81,13 +81,14 @@ def create_order(space: str, request: Request, body: Purchase):
         user = member(db, request, space, True)
 
         def insert():
+            require(body.item in solutions.plans(), "Unknown plan", 422)
             if body.item == "Pack":
                 require(funds(db, space)["active"], "Renew a base plan first", 409)
             gateway = mode()
             ident = uid()
             db.execute("""INSERT INTO orders(space,id,item,paise,seconds,days,gateway,status,created)
                           VALUES(?,?,?,?,?,?,?,?,?)""",
-                       (space, ident, body.item, *CATALOG[body.item], gateway, "pending", now()))
+                       (space, ident, body.item, *solutions.prices()[body.item], gateway, "pending", now()))
             audit(db, space, user["id"], "order.created", ident)
             return {"id": ident}
 

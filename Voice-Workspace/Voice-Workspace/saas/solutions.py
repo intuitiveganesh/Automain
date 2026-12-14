@@ -1,0 +1,233 @@
+"""Industry solutions as data: languages, call outcomes, actions, plans, agent templates and sample leads.
+
+solutions/default.json is the general catalog. solutions/packs/<id>.json adds an industry on top of it.
+A workspace stores its pack and its own language and outcome edits; resolve() merges all three.
+Actions and plans come from the default catalog only: actions need delivery code and plans carry prices.
+"""
+import json
+import os
+from functools import cache
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Request
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
+
+from core import PREFIX, ROOT, Input, Label, Text, audit, member, require, signed_in, tx
+
+router = APIRouter()
+BUILT_IN = ("Callback", "Booked", "Answered", "Escalated")
+GENERIC_PROMPT = "I have a question for your team."
+Ident = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")]
+Line = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class Outcome(Strict):
+    next: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
+    due: int = Field(ge=0, le=2592000)
+    priority: bool = False
+
+
+class Plan(Strict):
+    paise: int = Field(ge=0)
+    seconds: int = Field(gt=0)
+    days: int = Field(gt=0)
+    kind: Literal["base", "pack"]
+
+
+class Template(Strict):
+    id: Ident
+    name: Text
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
+    greeting: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=800)]
+
+
+class SampleLead(Strict):
+    name: Text
+    reference: Text
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=800)] = ""
+
+
+Prompts = dict[Label, dict[Label, Line]]
+
+
+class Catalog(Strict):
+    languages: list[Label] = Field(min_length=1, max_length=20)
+    outcomes: dict[Label, Outcome] = Field(min_length=1, max_length=20)
+    actions: dict[Label, Text] = Field(min_length=1)
+    plans: dict[Label, Plan] = Field(min_length=1)
+    templates: list[Template] = Field(min_length=1, max_length=50)
+    prompts: Prompts
+
+    @model_validator(mode="after")
+    def complete(self):
+        if missing := [o for o in BUILT_IN if o not in self.outcomes]:
+            raise ValueError("default catalog lacks outcomes " + ", ".join(missing))
+        if not any(p.kind == "base" for p in self.plans.values()):
+            raise ValueError("default catalog needs a base plan")
+        return self
+
+
+class Pack(Strict):
+    id: Ident
+    name: Text
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] = ""
+    languages: list[Label] = Field(default=[], max_length=20)
+    outcomes: dict[Label, Outcome] = Field(default={}, max_length=20)
+    templates: list[Template] = Field(default=[], max_length=50)
+    prompts: Prompts = {}
+    sample_leads: list[SampleLead] = Field(default=[], max_length=50)
+
+    @model_validator(mode="after")
+    def unique(self):
+        refs = [lead.reference for lead in self.sample_leads]
+        if len(refs) != len(set(refs)):
+            raise ValueError("sample lead references must be unique")
+        return self
+
+
+def directory():
+    return Path(os.getenv("VOICE_SOLUTIONS") or ROOT / "solutions")
+
+
+@cache
+def _load(path):
+    """Read and validate every catalog file once per directory. A bad file stops startup."""
+    root = Path(path)
+    try:
+        base = Catalog.model_validate_json((root / "default.json").read_text(encoding="utf-8"))
+        packs = {}
+        for file in sorted((root / "packs").glob("*.json")):
+            pack = Pack.model_validate_json(file.read_text(encoding="utf-8"))
+            if pack.id != file.stem or pack.id == "default":
+                raise ValueError(f"pack id must match its file name and not be 'default': {file.name}")
+            packs[pack.id] = pack
+    except (OSError, ValidationError, ValueError) as exc:
+        raise RuntimeError(f"Invalid solution catalog in {root}: {exc}") from exc
+    return base, packs
+
+
+def catalog():
+    return _load(str(directory()))
+
+
+def packs():
+    return [{"id": p.id, "name": p.name, "description": p.description} for p in catalog()[1].values()]
+
+
+def pack(ident):
+    """Pack model for a known id, None for the default catalog, 422 for anything else."""
+    if ident == "default":
+        return None
+    found = catalog()[1].get(ident)
+    require(found, "Unknown industry pack", 422)
+    return found
+
+
+def merged(ident="default"):
+    base, _ = catalog()
+    data = base.model_dump()
+    extra = pack(ident)
+    if extra:
+        data["languages"] += [lang for lang in extra.languages if lang not in data["languages"]]
+        data["outcomes"].update(extra.model_dump()["outcomes"])
+        data["templates"] += extra.model_dump()["templates"]
+        for lang, lines in extra.prompts.items():
+            data["prompts"].setdefault(lang, {}).update(lines)
+    data["pack"], data["pack_name"] = ident, extra.name if extra else "General"
+    return data
+
+
+def plans():
+    return catalog()[0].model_dump()["plans"]
+
+
+def prices():
+    """Plan name -> (paise, seconds, days), the shape billing and the web client already use."""
+    return {name: (p["paise"], p["seconds"], p["days"]) for name, p in plans().items()}
+
+
+def resolve(db, space):
+    row = db.execute("SELECT pack,config,version FROM solutions WHERE space=?", (space,)).fetchone()
+    data = merged(row["pack"] if row else "default")
+    config = json.loads(row["config"]) if row else {}
+    data.update({k: config[k] for k in ("languages", "outcomes") if k in config})
+    data["version"] = row["version"] if row else 0
+    return data
+
+
+KINDS = {"language": "languages", "outcome": "outcomes", "action": "actions"}
+
+
+def check(db, space, kind, value):
+    """Validate a language, outcome or action name against the workspace's solution. Returns the solution."""
+    data = resolve(db, space)
+    require(value in data[KINDS[kind]], "Unsupported " + kind, 422)
+    return data
+
+
+def prompt(data, language, outcome):
+    return data["prompts"].get(language, {}).get(outcome, GENERIC_PROMPT)
+
+
+def template_agent(ident, business, plan):
+    """Starting agent config for a new workspace: the pack's first template, else the plan's default."""
+    extra = pack(ident)
+    if extra and extra.templates:
+        tpl = extra.templates[0]
+        name, greeting, answer = tpl.name, tpl.greeting.replace("{business}", business), tpl.answer
+    else:
+        name = "Admissions counsellor" if plan == "Admissions" else "AI receptionist"
+        greeting = "Hello, I am the AI assistant at " + business + ". How may I help?"
+        answer = "Let me ask the team to confirm that for you."
+    return {"name": name, "greeting": greeting, "answer": answer, "active": True,
+            "provider": "LiveKit", "model": "Gemini"}
+
+
+def sample_leads(ident):
+    extra = pack(ident)
+    return extra.sample_leads if extra else []
+
+
+class OutcomeEdit(Input):
+    next: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
+    due: int = Field(ge=0, le=2592000)
+    priority: bool
+
+
+class SolutionEdit(Input):
+    languages: list[Label] = Field(min_length=1, max_length=20)
+    outcomes: dict[Label, OutcomeEdit] = Field(min_length=1, max_length=20)
+    version: int = Field(ge=0)
+
+
+@router.get("/api/solutions")
+def list_packs(request: Request):
+    """Industry packs and base plans for the new-workspace form."""
+    with tx(False) as db:
+        signed_in(db, request)
+    return {"packs": packs(), "plans": {k: v for k, v in plans().items() if v["kind"] == "base"}}
+
+
+@router.put(PREFIX+"/solution")
+def edit(request: Request, space: str, data: SolutionEdit):
+    require(len(set(data.languages)) == len(data.languages), "Languages must be unique", 422)
+    require(all(o in data.outcomes for o in BUILT_IN), "Built-in outcomes cannot be removed", 422)
+    with tx() as db:
+        user = member(db, request, space, True)
+        config = json.dumps({"languages": data.languages,
+                             "outcomes": {k: v.model_dump() for k, v in data.outcomes.items()}})
+        current = db.execute("SELECT version FROM solutions WHERE space=?", (space,)).fetchone()
+        require((current["version"] if current else 0) == data.version, "Settings changed. Refresh before editing.", 409)
+        if current:
+            db.execute("UPDATE solutions SET config=?,version=version+1 WHERE space=? AND version=?",
+                       (config, space, data.version))
+        else:
+            db.execute("INSERT INTO solutions VALUES(?,?,?,1)", (space, "default", config))
+        audit(db, space, user["id"], "solution.saved", space)
+        return {"version": data.version + 1}

@@ -8,7 +8,7 @@ import sqlite3
 import time
 from contextlib import closing, contextmanager
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, StringConstraints
@@ -18,11 +18,9 @@ PATH = Path(os.getenv("VOICE_DB", ROOT / "data" / "pilot.sqlite3"))
 PREFIX = "/api/spaces/{space}"
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=800)]
-Language = Literal["English", "Hindi", "Marathi"]
-Plan = Literal["Reception", "Admissions"]
-Action = Literal["whatsapp", "sheets", "crm"]
-# INR subunits, included seconds, days
-CATALOG = {"Reception": (149900, 6000, 30), "Admissions": (249900, 15000, 30), "Pack": (39900, 3000, 90)}
+# Names of languages, outcomes, actions and plans. solutions.check() validates them against the workspace.
+Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+Language = Plan = Action = Label
 COOKIE = "voice_session"
 
 
