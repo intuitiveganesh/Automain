@@ -159,6 +159,28 @@ CREATE TABLE IF NOT EXISTS lead_links(
  space TEXT, lead TEXT, link TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(space,lead),
  FOREIGN KEY(space,lead) REFERENCES leads(space,id));
 -- End checkout links.
+-- W3 control plane bridge: Control Plane tool calls. The result of each tool call id (a repeat returns it), the
+-- details a caller gave, the once-per-call WhatsApp details mark (the "Details sent" outcome's message rule sends
+-- the message), callbacks shown in the inbox and questions the agent could not answer. Caller questions and
+-- details are personal data: never logged or put in audit text.
+CREATE TABLE IF NOT EXISTS cp_tool_calls(
+ space TEXT REFERENCES spaces, id TEXT, call_id TEXT NOT NULL, tool TEXT NOT NULL, result TEXT NOT NULL,
+ at INTEGER NOT NULL, PRIMARY KEY(space,id));
+CREATE TABLE IF NOT EXISTS lead_details(
+ space TEXT, lead TEXT, profession TEXT, experience TEXT, goal TEXT, interest TEXT, notes TEXT,
+ updated INTEGER NOT NULL, PRIMARY KEY(space,lead), FOREIGN KEY(space,lead) REFERENCES leads(space,id));
+CREATE TABLE IF NOT EXISTS whatsapp_details(
+ space TEXT, call_id TEXT, lead TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(space,call_id),
+ FOREIGN KEY(space,lead) REFERENCES leads(space,id));
+CREATE TABLE IF NOT EXISTS callbacks(
+ space TEXT, id TEXT, lead TEXT NOT NULL, agent TEXT NOT NULL, call_id TEXT NOT NULL, at INTEGER NOT NULL,
+ who TEXT NOT NULL CHECK(who IN ('ai','human')), created INTEGER NOT NULL, PRIMARY KEY(space,id),
+ FOREIGN KEY(space,lead) REFERENCES leads(space,id), FOREIGN KEY(space,agent) REFERENCES agents(space,id));
+CREATE INDEX IF NOT EXISTS callbacks_due ON callbacks(space,at);
+CREATE TABLE IF NOT EXISTS knowledge_gaps(
+ space TEXT, id TEXT, agent TEXT NOT NULL, call_id TEXT NOT NULL, question TEXT NOT NULL, created INTEGER NOT NULL,
+ PRIMARY KEY(space,id), FOREIGN KEY(space,agent) REFERENCES agents(space,id));
+-- End W3.
 CREATE INDEX IF NOT EXISTS history ON calls(space,created DESC);
 CREATE INDEX IF NOT EXISTS due_jobs ON jobs(status,due);
 CREATE INDEX IF NOT EXISTS pending ON tasks(space,closed,due);
