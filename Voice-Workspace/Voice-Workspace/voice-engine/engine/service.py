@@ -2,7 +2,9 @@
 
 queued -> dialing -> live -> completed, or -> failed (no_answer, busy, failed, cancelled). A test or sim intent
 is stored as simulated and never reaches telephony, media, speech or the Brain, and sends no event. Each call
-gets exactly one terminal event, written in the same transaction as its state change and delivered afterwards.
+gets exactly one terminal event, written in the same transaction as its state change and delivered afterwards on
+a background thread (never on the web server's event loop); undelivered events are retried periodically. In fake
+mode events are withheld unless VOICE_ENGINE_FAKE_EVENTS=1.
 Logs carry call and event ids only: never a key, a phone number, audio or what was said.
 """
 import hashlib
@@ -21,6 +23,7 @@ from . import agent
 from .config import LANGUAGES
 
 log = logging.getLogger("voice-engine")
+RETRY_SECONDS = 300  # how often undelivered events are sent again
 BACKOFF = (1, 2, 4, 8, 16, 32)  # seconds between callback attempts; the same event id every time
 FAILED = {"busy": "busy", "no-answer": "no_answer", "timeout": "no_answer", "cancel": "cancelled"}  # Plivo CallStatus
 BODY_LIMIT = 250_000  # the app refuses events over 256 KB
@@ -75,6 +78,8 @@ class Engine:
             raise HTTPException(403, "Live calls need owner approval")
         if not dry and not intent.to:
             raise HTTPException(422, "A live call needs an E.164 number")
+        if intent.to and not intent.to.startswith(s.prefixes):
+            raise HTTPException(422, "Number outside the allowed prefixes")
         digest = hashlib.sha256(json.dumps(intent.model_dump(), sort_keys=True).encode()).hexdigest()
         ident = "c_" + ("fake_" if s.mode == "fake" else "") + secrets.token_hex(12)
         with self.store.tx() as db:
@@ -126,9 +131,10 @@ class Engine:
             self.fail(ident, "failed")
 
     def answered(self, ident, provider=None):
-        """The phone was picked up: start the conversation. False if the call is not waiting for an answer."""
+        """The phone was picked up: start the conversation. True also for a call already live (the provider asked
+        again), without a second conversation; False if the call is not waiting for an answer."""
         if not self.move(ident, ["dialing"], "live", answered=self.clock()):
-            return False
+            return self.store.call(ident)["state"] == "live"
         if provider:
             with self.store.tx() as db:
                 db.execute("UPDATE calls SET provider=? WHERE id=?", (provider, ident))
@@ -147,16 +153,21 @@ class Engine:
             self.ended.add(ident)
 
     def inbound(self, provider, caller):
-        """A caller rang the Plivo number: a live call under the inbound profile, answered now."""
+        """A caller rang the Plivo number: a live call under the inbound profile, answered now. Once per provider
+        call id: a repeated request gets the same call and starts nothing."""
         s = self.settings
         profile = s.profiles[s.inbound_profile]
         ident = "c_" + ("fake_" if s.mode == "fake" else "") + secrets.token_hex(12)
-        self.media.create_room(ident)
         with self.store.tx() as db:
-            db.execute("""INSERT INTO calls(id,tenant,request,direction,channel,test,number,language,profile,token,
-                          state,provider,created,answered) VALUES(?,?,'',?,?,0,?,?,?,?,'live',?,?,?)""",
+            db.execute("""INSERT OR IGNORE INTO calls(id,tenant,request,direction,channel,test,number,language,profile,
+                          token,state,provider,created,answered) VALUES(?,?,'',?,?,0,?,?,?,?,'live',?,?,?)""",
                        (ident, s.tenant, "inbound", "pstn", caller, profile["languages"][0], s.inbound_profile,
                         secrets.token_urlsafe(18), provider, int(self.clock()), self.clock()))
+            known = db.execute("SELECT id FROM calls WHERE provider=? AND direction='inbound'", (provider,)).fetchone()["id"]
+        if known != ident:
+            log.info("call %s inbound repeated", known)
+            return known
+        self.media.create_room(ident)
         log.info("call %s inbound", ident)
         self.spawn(lambda: self.converse(ident))
         return ident
@@ -169,7 +180,8 @@ class Engine:
             try:
                 result = agent.converse(profile, row["language"], channel, self.speech, self.brains[profile["model"]],
                                         lambda: ident in self.ended, clock=self.clock,
-                                        max_seconds=self.settings.max_seconds, silence=self.settings.silence_seconds)
+                                        max_seconds=self.settings.max_seconds, silence=self.settings.silence_seconds,
+                                        brain_answers=self.settings.brain_answers)
             finally:
                 channel.close()
         except Exception as error:  # media never connected
@@ -211,10 +223,12 @@ class Engine:
         with self.store.tx() as db:
             if not advance(db, ident, before, after, **values):
                 return
-            db.execute("INSERT INTO events VALUES(?,?,?,?,'pending',0,NULL,?,?)",
-                       (event, ident, kind, body, int(time.time()), int(time.time())))
+            withheld = self.settings.mode == "fake" and not self.settings.fake_events
+            db.execute("INSERT INTO events VALUES(?,?,?,?,?,0,NULL,?,?)", (event, ident, kind, body,
+                       "withheld" if withheld else "pending", int(time.time()), int(time.time())))
         log.info("call %s %s", ident, after)
-        self.deliver(event)
+        if not withheld:
+            self.spawn(lambda: self.deliver(event))
 
     def sign(self, body):
         stamp = str(int(time.time()))  # the app checks this against its own clock, so never the call clock
@@ -224,8 +238,10 @@ class Engine:
     def deliver(self, event):
         """POST one event, signed afresh on each attempt. Retries only a timeout, a connection that never
         opened, or a 5xx, with backoff; a delivered event's body is cleared."""
-        with self.store.tx() as db:
+        with self.store.tx() as db:  # claim it, so a periodic retry never sends it twice at once
             row = db.execute("SELECT * FROM events WHERE id=? AND state IN ('pending','undelivered')", (event,)).fetchone()
+            if row:
+                db.execute("UPDATE events SET state='sending' WHERE id=?", (event,))
         if not row:
             return None
         body, status, attempts = row["body"], 0, row["attempts"]
@@ -252,13 +268,26 @@ class Engine:
         log.info("event %s %s (HTTP %s)", event, state, status or "none")
         return state
 
+    def retry(self):
+        """Send every undelivered event again under its own id. Run periodically."""
+        with self.store.tx() as db:
+            pending = [r["id"] for r in db.execute("SELECT id FROM events WHERE state='undelivered'")]
+        for event in pending:
+            self.deliver(event)
+
     def recover(self):
         """At start-up: calls caught mid-flight by a restart go to review (check the provider by call id before
-        acting), and events never delivered are sent again with their original ids."""
+        acting) and are hung up if they may still be ringing or connected; events whose delivery was cut short
+        become undelivered, for the periodic retry."""
         with self.store.tx() as db:
+            ringing = [dict(r) for r in db.execute(
+                "SELECT id,state,provider FROM calls WHERE state IN ('dialing','live') AND provider IS NOT NULL")]
             stuck = db.execute("UPDATE calls SET state='review' WHERE state IN ('queued','dialing','live')").rowcount
-            pending = [r["id"] for r in db.execute("SELECT id FROM events WHERE state IN ('pending','undelivered')")]
+            db.execute("UPDATE events SET state='undelivered' WHERE state IN ('pending','sending')")
         if stuck:
             log.warning("%d calls were in flight at start-up and need review", stuck)
-        for event in pending:
-            self.spawn(lambda event=event: self.deliver(event))
+        for row in ringing:  # best effort: nobody is left on a line the engine no longer runs
+            try:
+                self.telephony.hang_up(row["provider"], ringing=row["state"] == "dialing")
+            except Exception as error:
+                log.warning("call %s hang-up at start-up failed: %s", row["id"], type(error).__name__)

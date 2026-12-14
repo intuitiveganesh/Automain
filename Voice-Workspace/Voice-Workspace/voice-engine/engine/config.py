@@ -1,6 +1,7 @@
-"""Settings from the environment. Off unless configured: fake mode (the default) uses fake providers that never
-reach a phone or a vendor; live mode needs every vendor key and refuses to start without them. Secrets come only
-from the environment and are never logged."""
+"""Settings from the environment. Off unless configured: VOICE_ENGINE_MODE has no default. Fake mode uses fake
+providers that never reach a phone or a vendor, talks only to an app on this machine, and sends that app no events
+unless VOICE_ENGINE_FAKE_EVENTS=1 (the app would bill them). Live mode needs every vendor key and refuses to start
+without them. Secrets come only from the environment and are never logged."""
 import importlib.util
 import json
 import os
@@ -72,6 +73,9 @@ VENDOR = {"telephony": ["PLIVO_AUTH_ID", "PLIVO_AUTH_TOKEN", "PLIVO_FROM_NUMBER"
 @dataclass(frozen=True)
 class Settings:
     mode: str
+    fake_events: bool  # fake mode only: whether events reach the app
+    brain_answers: bool  # VOICE_ENGINE_BRAIN=answers lets the guarded Brain answer unmatched questions
+    prefixes: tuple  # destination number prefixes a live call may dial
     tenant: str
     secret: str
     app_url: str
@@ -104,9 +108,15 @@ def number(env, name, default, low, high):
 def load(env=None):
     """Validated settings, or ValueError naming what is missing or wrong (never a value)."""
     env = dict(os.environ if env is None else env)
-    mode = env.get("VOICE_ENGINE_MODE", "fake")
+    mode = env.get("VOICE_ENGINE_MODE", "")
     if mode not in ("fake", "live"):
-        raise ValueError("VOICE_ENGINE_MODE must be fake or live")
+        raise ValueError("VOICE_ENGINE_MODE must be set to fake or live")
+    brain = env.get("VOICE_ENGINE_BRAIN", "off")
+    if brain not in ("off", "answers"):
+        raise ValueError("VOICE_ENGINE_BRAIN must be off or answers")
+    prefixes = tuple(p.strip() for p in env.get("VOICE_ENGINE_ALLOWED_PREFIXES", "+91").split(","))
+    if not all(re.fullmatch(r"\+[1-9][0-9]{0,13}", p) for p in prefixes):
+        raise ValueError("VOICE_ENGINE_ALLOWED_PREFIXES must be comma-separated prefixes like +91")
     missing = [n for n in ("VOICE_ENGINE_TENANT", "VOICE_ENGINE_SECRET", "VOICE_ENGINE_APP_URL",
                            "VOICE_ENGINE_PROFILES") if not env.get(n)]
     if missing:
@@ -136,8 +146,12 @@ def load(env=None):
         root_url(env["LIVEKIT_URL"].replace("wss://", "https://", 1), "LIVEKIT_URL")
         if importlib.util.find_spec("livekit") is None:
             raise ValueError("Live mode needs the LiveKit SDK: pip install -r requirements-livekit.txt")
-    return Settings(mode=mode, tenant=env["VOICE_ENGINE_TENANT"], secret=env["VOICE_ENGINE_SECRET"],
-                    app_url=root_url(env["VOICE_ENGINE_APP_URL"], "VOICE_ENGINE_APP_URL", loopback_http=True),
+    app_url = root_url(env["VOICE_ENGINE_APP_URL"], "VOICE_ENGINE_APP_URL", loopback_http=True)
+    if mode == "fake" and urlsplit(app_url).hostname not in LOOPBACK:
+        raise ValueError("Fake mode talks only to an app on this machine: use a 127.0.0.1 or localhost VOICE_ENGINE_APP_URL")
+    return Settings(mode=mode, fake_events=mode == "fake" and env.get("VOICE_ENGINE_FAKE_EVENTS") == "1",
+                    brain_answers=brain == "answers", prefixes=prefixes,
+                    tenant=env["VOICE_ENGINE_TENANT"], secret=env["VOICE_ENGINE_SECRET"], app_url=app_url,
                     public_url=public.rstrip("/") or "http://fake.invalid",
                     db=Path(env.get("VOICE_ENGINE_DB") or ROOT / "data" / "engine.sqlite3"),
                     profiles=profiles, inbound_profile=inbound,

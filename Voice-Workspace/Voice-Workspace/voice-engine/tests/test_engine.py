@@ -1,4 +1,5 @@
 """The engine with fake providers: intents, the conversation, terminal events, retries, webhooks and settings."""
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -38,10 +39,16 @@ class Intents(Base):
         self.assertEqual(self.client.post("/v1/calls", json=intent(language="Tamil")).status_code, 422)
         self.assertEqual(self.client.post("/v1/calls", json=intent(workspace_id="w1")).status_code, 422)
         self.assertEqual(self.client.post("/v1/calls", json=intent(test="false")).status_code, 422)
+        self.assertEqual(self.client.post("/v1/calls", json=intent(to="+440000012345")).status_code, 422)
         big = intent(reason="x" * 20000)
         self.assertEqual(self.client.post("/v1/calls", json=big).status_code, 413)
         self.run_jobs()
         self.assertEqual(self.telephony.placed, [])
+
+    def test_allowed_prefixes_can_be_set(self):
+        self.engine = self.build(VOICE_ENGINE_ALLOWED_PREFIXES="+9100000, +44")
+        self.assertEqual(self.client.post("/v1/calls", json=intent(to="+440000012345")).status_code, 201)
+        self.assertEqual(self.client.post("/v1/calls", json=intent(to="+919876543210", idempotency_key="k2")).status_code, 422)
 
     def test_accepted_reply_passes_the_apps_checks(self):
         res = self.client.post("/v1/calls", json=intent())
@@ -122,7 +129,16 @@ class Conversation(Base):
         self.call(script=["I want a refund of the fees"])
         self.assertEqual(self.events()[0]["data"]["outcome"], "Escalated")
 
+    def test_brain_answers_are_off_by_default(self):
+        self.brain.reply = lambda system, turns: "Booked" if system.startswith("Classify") else "We offer science."
+        self.call(script=["Do you teach science?", "bye"])
+        event, = self.events()
+        self.assertIn("A member of our team will confirm.", self.said(event))  # the fallback answer
+        self.assertNotIn("We offer science.", self.said(event))
+        self.assertEqual([system.split(".")[0] for system, _ in self.brain.calls], ["Classify this phone call"])
+
     def test_brain_answers_only_unmatched_questions_inside_the_prompt(self):
+        self.engine = self.build(VOICE_ENGINE_BRAIN="answers")
         self.brain.reply = lambda system, turns: ("Booked" if system.startswith("Classify")
                                                   else "We offer a science course.")
         self.call(script=["Do you teach science?", "bye"])
@@ -131,17 +147,30 @@ class Conversation(Base):
         system, turns = self.brain.calls[0]
         self.assertIn("The course fee is 45000 rupees for the year.", system)
         self.assertIn("Never invent fees", system)
+        self.assertIn("Write every number in digits", system)
         self.assertIn("A member of our team will confirm.", system)
         self.assertEqual(turns, [{"role": "user", "text": "Do you teach science?"}])
         self.assertEqual(event["data"]["outcome"], "Booked")
 
     def test_brain_number_not_in_approved_text_becomes_the_fallback(self):
+        self.engine = self.build(VOICE_ENGINE_BRAIN="answers")
         self.brain.reply = lambda system, turns: "Callback" if system.startswith("Classify") else "Admission closes on 12 May."
         self.call(script=["When does admission close?", "bye"])
         self.assertIn("A member of our team will confirm.", self.said(self.events()[0]))
         self.assertNotIn("Admission closes on 12 May.", self.said(self.events()[0]))
 
+    def test_number_words_currency_and_percent_in_any_language_become_the_fallback(self):
+        profile = self.profiles["assistant@draft"]
+        for reply in ("The fee is 50,000 rupees.", "The fee is fifty thousand rupees.", "फीस पचास हज़ार रुपये है।",
+                      "Yes, we give a 9 percent discount.", "We give 10% off.", "The fee is ₹४५०००.",
+                      "फी पन्नास हजार रुपये आहे.", "The fee is Rs. 45000.", "Classes start on the first of June."):
+            self.assertEqual(agent.guarded(reply, profile), profile["answer"], reply)
+        # Numbers and amounts the approved text already has are fine.
+        for reply in ("The course fee is 45000 rupees.", "We are open from 9 am to 6 pm.", "We teach science."):
+            self.assertEqual(agent.guarded(reply, profile), reply)
+
     def test_brain_unsure_or_down_hands_over(self):
+        self.engine = self.build(VOICE_ENGINE_BRAIN="answers")
         self.call(script=["Can you waive the deposit?"])  # the default fake says HANDOFF
         self.assertEqual(self.events()[0]["data"]["outcome"], "Escalated")
         self.assertEqual(self.said(self.events()[0])[-1], agent.HANDOFF["English"])
@@ -254,13 +283,26 @@ class Callbacks(Base):
         with self.engine.store.tx() as db:
             states = [r["state"] for r in db.execute("SELECT state FROM events ORDER BY rowid")]
         self.assertEqual(states, ["rejected", "undelivered"])
-        # A restart sends the undelivered event again under its own id; calls caught mid-flight go to review.
-        self.client.post("/v1/calls", json=intent(idempotency_key="k3"))
-        self.engine.recover()
-        self.run_jobs()
-        self.assertEqual(json.loads(self.sent[-1][1])["id"], json.loads(self.sent[1][1])["id"])
-        self.assertEqual(self.client.get("/v1/calls/" + self.client.post("/v1/calls", json=intent(
-            idempotency_key="k3")).json()["call_id"]).json()["state"], "review")
+        # The periodic retry sends the undelivered event again under its own id, and never the rejected one.
+        self.engine.retry()
+        self.assertEqual(len(self.sent), 1 + 7 + 4)
+        self.assertEqual({json.loads(raw)["id"] for _, raw in self.sent[1:]}, {json.loads(self.sent[1][1])["id"]})
+        with self.engine.store.tx() as db:
+            states = [r["state"] for r in db.execute("SELECT state FROM events ORDER BY rowid")]
+        self.assertEqual(states, ["rejected", "delivered"])
+
+    def test_start_up_retries_and_then_keeps_retrying_in_the_background(self):
+        self.replies = [500] * 7
+        self.call(script=["bye"])
+        self.client.post("/v1/calls", json=intent(idempotency_key="k3"))  # caught mid-flight by the "restart"
+        with self.client:  # lifespan: recover, then the retry thread runs at once
+            deadline = time.time() + 5
+            while len(self.sent) < 8 and time.time() < deadline:
+                time.sleep(0.01)
+        self.assertEqual(len(self.sent), 8)
+        self.assertEqual(json.loads(self.sent[-1][1])["id"], json.loads(self.sent[0][1])["id"])
+        ident = self.client.post("/v1/calls", json=intent(idempotency_key="k3")).json()["call_id"]
+        self.assertEqual(self.engine.store.call(ident)["state"], "review")
 
     def test_transcript_fits_the_apps_limits(self):
         lines = fit([{"speaker": "caller", "text": "अ" * 5000}] * 800)
@@ -269,20 +311,45 @@ class Callbacks(Base):
         self.assertLess(len(json.dumps(lines, ensure_ascii=False).encode()), 250_000)
 
 
+class Recovery(Base):
+    def test_restart_hangs_up_ringing_and_connected_calls(self):
+        self.telephony.results = {NUMBER: "ringing", BUSY: "answered"}
+        self.client.post("/v1/calls", json=intent())
+        self.client.post("/v1/calls", json=intent(to=BUSY, idempotency_key="k2"))
+        self.jobs.pop(0)()  # dial the first: ringing
+        self.jobs.pop(0)()  # dial the second
+        self.jobs.clear()  # the fake's answer and hang-up reports never arrive
+        second = self.telephony.placed[1]
+        self.engine.answered(second, "uuid-live")
+        self.jobs.clear()  # the conversation never ran: the process "died"
+        hung = []
+
+        def hang_up(provider, ringing=False):
+            hung.append((provider, ringing))
+            if not ringing:
+                raise httpx.ConnectError("down")  # a failure is logged and does not stop recovery
+        self.telephony.hang_up = hang_up
+        self.engine.recover()
+        self.assertEqual(sorted(hung), [("fake-" + self.telephony.placed[0], True), ("uuid-live", False)])
+        self.assertEqual({self.engine.store.call(i)["state"] for i in self.telephony.placed}, {"review"})
+
+
 class Webhooks(Base):
     TOKEN = "plivo-test-token"
 
     def setUp(self):
         super().setUp()
-        self.telephony.verify = lambda url, headers: real.plivo_valid(url, headers, self.TOKEN)
+        self.telephony.verify = lambda url, headers, params: real.plivo_valid(url, headers, params, self.TOKEN)
         self.telephony.results = {NUMBER: "ringing"}  # the fake waits for webhooks
+        self.nonce = 0
 
-    def plivo(self, path, params, token=None):
-        url = "http://fake.invalid" + path
-        nonce = "12345678901234567890"
-        mac = base64.b64encode(hmac.new((token or self.TOKEN).encode(), (url + nonce).encode(), hashlib.sha256).digest())
-        return self.client.post(path, data=params, headers={"X-Plivo-Signature-V2": mac.decode(),
-                                                            "X-Plivo-Signature-V2-Nonce": nonce})
+    def plivo(self, path, params, token=None, nonce=None, signed=None):
+        """POST form params with a V3 signature over `signed` (default: the params sent) and a fresh nonce."""
+        self.nonce += 1
+        nonce = nonce or "nonce-%d" % self.nonce
+        mac = real.plivo_v3("http://fake.invalid" + path, signed or params, nonce, token or self.TOKEN)
+        return self.client.post(path, data=params, headers={"X-Plivo-Signature-V3": "other," + mac,
+                                                            "X-Plivo-Signature-V3-Nonce": nonce})
 
     def placed(self):
         self.client.post("/v1/calls", json=intent())
@@ -290,21 +357,44 @@ class Webhooks(Base):
         self.jobs.clear()
         return self.engine.store.call(self.telephony.placed[0])
 
+    def test_v3_signature_matches_a_hand_computed_value(self):
+        # base: URL + each param as key then value, sorted by key, then "." and the nonce.
+        base = "https://e.test/plivo/inboundCallUUIDu1From910000012345.n1"
+        expected = base64.b64encode(hmac.new(b"tok", base.encode(), hashlib.sha256).digest()).decode()
+        self.assertEqual(real.plivo_v3("https://e.test/plivo/inbound", {"From": "910000012345", "CallUUID": "u1"},
+                                       "n1", "tok"), expected)
+
     def test_answer_dials_livekit_and_hangup_fails_an_unanswered_call(self):
         row = self.placed()
         base = f"/plivo/{row['id']}/{row['token']}"
         self.assertEqual(self.plivo(base + "/answer", {"CallUUID": "u1"}, token="wrong").status_code, 401)
         self.assertEqual(self.plivo(f"/plivo/{row['id']}/nottoken/answer", {"CallUUID": "u1"}).status_code, 404)
+        # A signature for other parameters (V2 signed only the URL) is refused, so the body cannot be swapped.
+        forged = self.plivo(base + "/hangup", {"CallUUID": "u1", "CallStatus": "busy"},
+                            signed={"CallUUID": "u1", "CallStatus": "in-progress"})
+        self.assertEqual(forged.status_code, 401)
         res = self.plivo(base + "/hangup", {"CallUUID": "u1", "CallStatus": "busy"})
         self.assertEqual(res.status_code, 204)
+        self.assertEqual(self.sent, [])  # delivered on a background job, not inside the webhook
+        self.run_jobs()
         self.assertEqual(self.events()[0]["data"]["reason"], "busy")
         # A late answer for a failed call hangs up instead of joining the room.
         self.assertIn("<Hangup/>", self.plivo(base + "/answer", {"CallUUID": "u1"}).text)
 
-    def test_answer_starts_the_conversation(self):
+    def test_a_reused_nonce_is_refused(self):
         row = self.placed()
-        res = self.plivo(f"/plivo/{row['id']}/{row['token']}/answer", {"CallUUID": "u1", "CallStatus": "in-progress"})
-        self.assertIn(f"<Dial><User>sip:{row['id']}@fake.invalid</User></Dial>", res.text)
+        path = f"/plivo/{row['id']}/{row['token']}/answer"
+        self.assertEqual(self.plivo(path, {"CallUUID": "u1"}, nonce="once").status_code, 200)
+        self.assertEqual(self.plivo(path, {"CallUUID": "u1"}, nonce="once").status_code, 401)
+
+    def test_answer_starts_the_conversation_once_and_a_repeat_does_not_hang_up(self):
+        row = self.placed()
+        path = f"/plivo/{row['id']}/{row['token']}/answer"
+        res = self.plivo(path, {"CallUUID": "u1", "CallStatus": "in-progress"})
+        dialled = f"<Dial><User>sip:{row['id']}@fake.invalid</User></Dial>"
+        self.assertIn(dialled, res.text)
+        self.assertIn(dialled, self.plivo(path, {"CallUUID": "u1", "CallStatus": "in-progress"}).text)
+        self.assertEqual(len(self.jobs), 1)  # one conversation
         self.media.script = ["bye"]
         self.run_jobs()
         self.assertEqual(self.events()[0]["type"], "call.completed")
@@ -322,10 +412,49 @@ class Webhooks(Base):
                          ("inbound", NUMBER, None))
         self.assertEqual(self.plivo("/plivo/inbound/hangup", {"CallUUID": "u9", "CallStatus": "completed"}).status_code, 204)
 
+    def test_a_repeated_inbound_call_id_is_one_call_and_one_event(self):
+        self.engine = self.build(VOICE_ENGINE_INBOUND_PROFILE="assistant@draft")
+        first = self.plivo("/plivo/inbound", {"CallUUID": "u7", "From": "910000012345"})
+        again = self.plivo("/plivo/inbound", {"CallUUID": "u7", "From": "910000012345"})  # fresh nonce, same call
+        self.assertEqual(first.text, again.text)
+        self.media.script = ["bye"]
+        self.run_jobs()
+        self.assertEqual(len(self.events()), 1)
+        self.assertEqual(self.media.rooms, [self.events()[0]["data"]["call_id"]])
+        with self.engine.store.tx() as db:
+            self.assertEqual(db.execute("SELECT count(*) n FROM calls WHERE provider='u7'").fetchone()["n"], 1)
+
+    def test_handlers_run_engine_work_off_the_event_loop(self):
+        """SQLite, vendor calls and event delivery never run on the web server's event loop."""
+        seen = {}
+
+        def watch(name, work):
+            def run(*args, **kwargs):
+                try:
+                    asyncio.get_running_loop()
+                    seen[name] = "event loop"
+                except RuntimeError:
+                    seen[name] = "worker thread"
+                return work(*args, **kwargs)
+            return run
+        self.engine = self.build(VOICE_ENGINE_INBOUND_PROFILE="assistant@draft")
+        for name in ("create", "answered", "hung_up", "inbound"):
+            setattr(self.engine, name, watch(name, getattr(self.engine, name)))
+        self.engine.store.fresh = watch("nonce", self.engine.store.fresh)
+        row = self.placed()
+        self.plivo(f"/plivo/{row['id']}/{row['token']}/answer", {"CallUUID": "u1"})
+        self.plivo(f"/plivo/{row['id']}/{row['token']}/hangup", {"CallUUID": "u1", "CallStatus": "completed"})
+        self.plivo("/plivo/inbound", {"CallUUID": "u2", "From": "910000012345"})
+        self.plivo("/plivo/inbound/hangup", {"CallUUID": "u2", "CallStatus": "completed"})
+        self.assertEqual(seen, dict.fromkeys(("create", "answered", "hung_up", "inbound", "nonce"), "worker thread"))
+
 
 class Settings(Base):
-    def test_fake_by_default_and_live_refuses_without_every_key(self):
+    def test_mode_is_required_and_live_refuses_without_every_key(self):
         self.assertEqual(config.load(self.env).mode, "fake")
+        with self.assertRaises(ValueError) as error:
+            config.load({k: v for k, v in self.env.items() if k != "VOICE_ENGINE_MODE"})
+        self.assertIn("VOICE_ENGINE_MODE must be set", str(error.exception))
         with self.assertRaises(ValueError) as error:
             config.load(self.env | {"VOICE_ENGINE_MODE": "live", "PLIVO_AUTH_ID": "x"})
         message = str(error.exception)
@@ -337,11 +466,22 @@ class Settings(Base):
         for change in ({"VOICE_ENGINE_SECRET": "short"}, {"VOICE_ENGINE_TENANT": "bad tenant"},
                        {"VOICE_ENGINE_APP_URL": "http://app.example.test"}, {"VOICE_ENGINE_APP_URL": "https://u:p@app.test"},
                        {"VOICE_ENGINE_MODE": "maybe"}, {"VOICE_ENGINE_PROFILES": str(self.dir / "none.json")},
-                       {"VOICE_ENGINE_INBOUND_PROFILE": "other@draft"}, {"VOICE_ENGINE_MAX_SECONDS": "5"}):
+                       {"VOICE_ENGINE_INBOUND_PROFILE": "other@draft"}, {"VOICE_ENGINE_MAX_SECONDS": "5"},
+                       {"VOICE_ENGINE_APP_URL": "https://app.example.test"},  # fake mode: this machine only
+                       {"VOICE_ENGINE_BRAIN": "on"}, {"VOICE_ENGINE_ALLOWED_PREFIXES": "91"}):
             with self.assertRaises(ValueError, msg=change):
                 config.load(self.env | change)
         self.assertEqual(config.load(self.env | {"VOICE_ENGINE_APP_URL": "http://127.0.0.1:8133"}).app_url,
                          "http://127.0.0.1:8133")
+
+    def test_fake_mode_withholds_events_unless_asked(self):
+        self.engine = self.build(VOICE_ENGINE_FAKE_EVENTS="")
+        self.call(script=["bye"])
+        self.assertEqual(self.sent, [])
+        with self.engine.store.tx() as db:
+            self.assertEqual(db.execute("SELECT state FROM events").fetchone()["state"], "withheld")
+        self.engine.retry()
+        self.assertEqual(self.sent, [])
 
     def test_profiles_need_escalated_and_supported_languages(self):
         for change in ({"outcomes": ["Callback"]}, {"languages": ["Tamil"]}, {"escalaton": {}}):

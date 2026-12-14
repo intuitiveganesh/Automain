@@ -16,7 +16,7 @@ import threading
 import time
 import wave
 from array import array
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 
@@ -27,18 +27,29 @@ def client(timeout=15):
     return httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False)
 
 
-def plivo_valid(url, headers, token):
-    """Plivo signature V2 (unverified): base64 HMAC-SHA256 with the auth token over the request URL without its
-    query string, followed by the X-Plivo-Signature-V2-Nonce header."""
-    nonce, signature = headers.get("x-plivo-signature-v2-nonce", ""), headers.get("x-plivo-signature-v2", "")
+def plivo_v3(url, params, nonce, token):
+    """Plivo signature V3 for a POST (unverified, from plivo-python's validate_v3_signature as remembered):
+    base64 HMAC-SHA256 with the auth token over the URL (sorted query, if any, then "."), every form parameter as
+    key then value sorted by key with no separators, then "." and the nonce. Unlike V2 it covers the body."""
     parts = urlsplit(url)
     base = f"{parts.scheme}://{parts.netloc}{parts.path}"
-    expected = base64.b64encode(hmac.new(token.encode(), (base + nonce).encode(), hashlib.sha256).digest()).decode()
-    return bool(nonce and signature) and hmac.compare_digest(expected.encode(), signature.encode())
+    query = sorted(parse_qsl(parts.query, keep_blank_values=True))
+    if query:
+        base += "?" + "&".join(f"{k}={v}" for k, v in query) + ("." if params else "")
+    base += "".join(k + params[k] for k in sorted(params))
+    return base64.b64encode(hmac.new(token.encode(), f"{base}.{nonce}".encode(), hashlib.sha256).digest()).decode()
+
+
+def plivo_valid(url, headers, params, token):
+    """The nonce if X-Plivo-Signature-V3 (one of its comma-separated values) matches, else None."""
+    nonce = headers.get("x-plivo-signature-v3-nonce", "")
+    given = [s.strip() for s in headers.get("x-plivo-signature-v3", "").split(",")]
+    expected = plivo_v3(url, params, nonce, token).encode()
+    return nonce if nonce and any(hmac.compare_digest(expected, s.encode()) for s in given) else None
 
 
 class Plivo:
-    """Unverified: Plivo Voice API, Call create and Call delete."""
+    """Unverified: Plivo Voice API, Call create, Call delete and Request delete, and V3 webhook signatures."""
 
     def __init__(self, auth_id, auth_token, caller_id):
         self.api = f"https://api.plivo.com/v1/Account/{auth_id}/Call/"
@@ -51,13 +62,15 @@ class Plivo:
         res.raise_for_status()
         return res.json()["request_uuid"]
 
-    def hang_up(self, provider_id):
-        res = self.http.delete(self.api + provider_id + "/", auth=self.auth)
+    def hang_up(self, provider_id, ringing=False):
+        # A call not yet answered is cancelled by its request id (Request/), a connected one by its call id.
+        api = self.api.replace("/Call/", "/Request/") if ringing else self.api
+        res = self.http.delete(api + provider_id + "/", auth=self.auth)
         if res.status_code != 404:  # already over
             res.raise_for_status()
 
-    def verify(self, url, headers):
-        return plivo_valid(url, headers, self.token)
+    def verify(self, url, headers, params):
+        return plivo_valid(url, headers, params, self.token)
 
 
 def livekit_token(key, secret, identity, grants, ttl=3600):

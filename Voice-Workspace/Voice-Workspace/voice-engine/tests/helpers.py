@@ -55,8 +55,9 @@ class Base(unittest.TestCase):
         self.dir = Path(tmp.name)
         (self.dir / "profiles.json").write_text(json.dumps(self.profiles, ensure_ascii=False), encoding="utf-8")
         self.secret = secrets.token_hex(16)
-        self.env = {"VOICE_ENGINE_TENANT": "sandbox", "VOICE_ENGINE_SECRET": self.secret,
-                    "VOICE_ENGINE_APP_URL": "https://app.test", "VOICE_ENGINE_PROFILES": str(self.dir / "profiles.json"),
+        self.env = {"VOICE_ENGINE_MODE": "fake", "VOICE_ENGINE_FAKE_EVENTS": "1", "VOICE_ENGINE_TENANT": "sandbox",
+                    "VOICE_ENGINE_SECRET": self.secret, "VOICE_ENGINE_APP_URL": "http://127.0.0.1:8133",
+                    "VOICE_ENGINE_PROFILES": str(self.dir / "profiles.json"),
                     "VOICE_ENGINE_DB": str(self.dir / "engine.sqlite3"), "VOICE_ENGINE_SILENCE_SECONDS": "5"}
         self.replies = []  # what the app answers, in order; default 200
         self.sent = []  # (headers, raw body) of every callback attempt
