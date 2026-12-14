@@ -8,6 +8,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from app import app
 import core
+import limits
 
 
 class Base(unittest.TestCase):
@@ -23,6 +24,7 @@ class Base(unittest.TestCase):
             cm.start()
             self.addCleanup(cm.stop)
         core.init()
+        limits.hits.clear()  # the rate limit is per process; each test is a fresh set of clients
         self.client = self.client_for()
         self.signup(self.client, self.setup_code, "owner@example.test")
         self.space = self.create("Pilot")

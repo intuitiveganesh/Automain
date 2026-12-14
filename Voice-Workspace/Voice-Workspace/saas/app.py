@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import core
 import identity
@@ -14,7 +15,9 @@ import business
 import automation
 import connectors
 import inbox
+import limits
 import live
+import security
 import solutions
 import whatsapp
 
@@ -28,8 +31,10 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Your Brand", lifespan=lifespan, docs_url=None, redoc_url=None)
-# Signed server-to-server callbacks authenticate with their own signature instead of the browser header check.
+# Signed server-to-server callbacks authenticate with their own signature instead of the browser header check,
+# and keep their own body limits; the browser rate limit does not apply to them.
 SIGNED = {"/api/razorpay/webhook", "/api/control-plane/events", whatsapp.WEBHOOK}
+app.add_middleware(limits.Limits, exempt=SIGNED)  # runs inside protect(), so its 413 and 429 replies get the same headers
 
 
 @app.middleware("http")
@@ -59,6 +64,11 @@ async def protect(request: Request, call_next):
     return result
 
 
+if os.getenv("VOICE_HOSTS"):
+    app.add_middleware(TrustedHostMiddleware,
+                       allowed_hosts=[h.strip() for h in os.environ["VOICE_HOSTS"].split(",") if h.strip()])
+
+
 @app.exception_handler(RequestValidationError)
 async def invalid(request, exc):
     return JSONResponse({"detail": "Invalid input"}, status_code=422)
@@ -71,6 +81,7 @@ def health():
 
 
 app.include_router(identity.router)
+app.include_router(security.router)
 app.include_router(billing.router)
 app.include_router(business.router)
 app.include_router(connectors.router)

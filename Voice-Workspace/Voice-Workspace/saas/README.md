@@ -35,7 +35,7 @@ For a non-interactive first run inject `VOICE_SETUP_CODE` from the operator's se
 
 | Area | Implementation | Limits |
 |---|---|---|
-| Identity | scrypt hashes, hashed session tokens, 12-hour HttpOnly cookies, invite codes, origin checks, login throttling | No email verification, MFA, SSO or password recovery. Any signed-in user can own a new trial business. |
+| Identity | scrypt hashes, hashed session tokens, 12-hour HttpOnly cookies, invite codes, origin checks, login throttling, optional TOTP two-factor sign-in, session list and revocation, password reset and change (see [Security](#security)) | No email verification or SSO. Two-factor sign-in is optional, also for owners and the operator. Any signed-in user can own a new trial business. |
 | Team | Workspace-scoped owner and staff memberships, immediate revocation, owner reassignment of tasks | Staff share that business’s lead, call and task records. The operator sees business metadata and counters only unless also a member. |
 | Agents | Templates, preferences, versioned edits, immutable call snapshots | LiveKit, Bolna, OmniDimension and model choices are metadata. No hosted-engine provisioning. |
 | Voice | Practice transcripts, optional explicit Control Plane simulator command, and an off-by-default live pilot ([CONTROL_PLANE.md](CONTROL_PLANE.md)) | No phone calls unless the live switch is set for one workspace. No inbound SIP, recordings or real-time audio in this app. The simulator uses the separate configured draft, not the local FAQ. |
@@ -48,9 +48,33 @@ For a non-interactive first run inject `VOICE_SETUP_CODE` from the operator's se
 
 The API derives the user from the session cookie and checks the membership inside each business transaction. A workspace identifier is never proof of membership. Owner-only operations include agent changes, subscription purchases, settings, invitations, campaign dispatch and delivery review. The operator cannot read an unrelated workspace snapshot. Practice controls are intentionally visible. Use fictional data only.
 
-`VOICE_DB` overrides `saas/data/pilot.sqlite3`. Use one process and persistent local storage for this pilot. SQLite serialises writers and uses WAL. Use its backup API or the SQLite shell's `.backup` command to make a consistent backup, then verify a restore in a different directory with `PRAGMA integrity_check`. Keep backups outside the repository. Do not copy only the main file while writers are active.
+`VOICE_DB` overrides `saas/data/pilot.sqlite3`. Use one process and persistent local storage for this pilot. SQLite serialises writers and uses WAL. Back up with `python backup.py TARGET_DIR` (see [Backups and restore](#backups-and-restore)). Do not copy only the main file while writers are active.
 
-For private staging behind a TLS reverse proxy set `VOICE_HTTPS=1` and `VOICE_ORIGIN` to the exact HTTPS origin without a trailing slash. Serve at the root of a dedicated hostname and restrict access to the pilot team. Add request body limits, rate limiting, trusted host validation and retention controls at deployment. The supplied local server and Compose binding are loopback only. The mobile layout is available on another device only when both devices have access to a shared server.
+For private staging behind a TLS reverse proxy set `VOICE_HTTPS=1` and `VOICE_ORIGIN` to the exact HTTPS origin without a trailing slash. Serve at the root of a dedicated hostname and restrict access to the pilot team. Set `VOICE_HOSTS` to that hostname so other `Host` headers are refused, and add retention controls at deployment. Body and rate limits are built in (see [Security](#security)). The supplied local server and Compose binding are loopback only. The mobile layout is available on another device only when both devices have access to a shared server.
+
+## Security
+
+**Two-factor sign-in.** Under Settings → Security a signed-in user turns on TOTP (RFC 6238: SHA-1, 30-second steps, 6 digits, one step of clock drift either way). The server makes a random 160-bit secret and shows it once, as a base32 key and an `otpauth://` link; there is no QR code. It is active only after the user enters a code from their app. Ten single-use recovery codes are then shown once and stored as SHA-256 digests. A code from the same or an earlier 30-second step than the last one accepted is refused, so a code cannot be replayed. Turning it off needs a current code or a recovery code. Turning it on or off signs out the user's other sessions. With two-factor on, a correct password returns `{"mfa": true}` and a five-minute HttpOnly `voice_mfa` cookie instead of a session; `POST /api/login/mfa` with a code finishes sign-in. Every code attempt goes through the login throttle (25 per five minutes per client address, and per account). Owners and the operator are not forced to enroll in this pilot; Settings shows them a prompt. Users without two-factor sign in exactly as before.
+
+The TOTP secret is stored **unencrypted** in the `mfa` table. The server must read it to check each code, so it cannot be hashed, and encrypting it would only help with a key kept outside this database, which this single-host pilot does not have. Anyone with a copy of the database or a backup can generate codes. Protect both like the password hashes, and add a key held in a secret store before live use.
+
+**Sessions.** Each new session records its sign-in time and a short device label such as "Firefox on Windows", keyed by the session digest; the token itself is never stored. `GET /api/sessions` lists the caller's own sessions and marks this device. Sessions from before this release appear as "Earlier sign-in". Changing a password signs out the other sessions; resetting one signs out all of them.
+
+**Password reset.** "Forgot password?" on the sign-in page posts an email to `/api/password/forgot`. The reply is the same whether or not the account exists, and requests are throttled by client and by email. A new request replaces any earlier link. The link `{VOICE_ORIGIN or this server's origin}/?reset=<token>` works once, for 30 minutes; only its digest is stored. Setting the new password (12–128 characters) signs out every session; two-factor sign-in stays on. By default the link is **written to the server log only** (the one place a token is logged) and the page says so: the operator passes it on privately. To send email instead, set all of `VOICE_SMTP_HOST`, `VOICE_SMTP_PORT`, `VOICE_SMTP_USER`, `VOICE_SMTP_PASSWORD` and `VOICE_SMTP_FROM`. The server then uses STARTTLS with certificate checks and never sends without it, and it requires `VOICE_ORIGIN` so a forged `Host` header cannot redirect the link. Delivery runs after the reply, so failures are only logged (without the link).
+
+**Limits.** API requests over 64 KB get 413; the payment webhook keeps its own 256 KB check, and any route ending in `/webhook` is left to its own check. Mutating API requests are rate limited per client with a sliding one-minute window: 120 by default, set with `VOICE_RATE_LIMIT`. The client is the session if the cookie belongs to a live session, otherwise the client address, so made-up cookies do not get fresh budgets. Over the limit the reply is 429 with `Retry-After`. Counts are kept **in memory per process**: they reset on restart and are not shared between processes. Behind a reverse proxy every signed-out client shares the proxy's address, so add a limit at the proxy too. `VOICE_HOSTS` (comma separated, for example `pilot.example.test`) turns on Starlette's `TrustedHostMiddleware`, which answers 400 to any other `Host` header.
+
+### Backups and restore
+
+`python backup.py TARGET_DIR` copies `VOICE_DB` with SQLite's backup API to `TARGET_DIR/pilot-<UTC time>.sqlite3` (owner-only file permissions). It then opens the copy read-only and runs `PRAGMA integrity_check` and a row count of every table, compared with counts taken from the same snapshot as the copy. It exits non-zero on any failure, refuses a target inside the repository, and never deletes old backups: it prints a note when older ones are present, so prune them by your own retention policy. It is safe while the server runs. Backups contain password hashes and two-factor secrets: keep them private.
+
+To restore:
+
+1. Stop the server.
+2. Move the current database and any `-wal` and `-shm` files next to it into a separate folder. Do not delete them until the restore is checked.
+3. Copy the chosen backup to the `VOICE_DB` path (default `saas/data/pilot.sqlite3`).
+4. Check it: `python -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('PRAGMA integrity_check').fetchone()[0])" PATH`. It must print `ok`.
+5. Start the server and sign in. Sessions and reset links created after the backup no longer work, so users sign in again.
 
 ## Solutions catalog
 
@@ -79,6 +103,9 @@ Inspect `/openapi.json` for typed request bodies. Browser mutations require `X-V
 | Route | Purpose |
 |---|---|
 | `/api/signup`, `/api/login`, `/api/logout`, `/api/me`, `/api/join` | Identity, membership list and invite acceptance |
+| `/api/login/mfa`, `/api/mfa/{setup,confirm,disable}` | Two-factor sign-in and enrollment |
+| `/api/sessions`, `/api/sessions/{id}/revoke`, `/api/sessions/revoke-others` | The caller's own sessions |
+| `/api/password/{forgot,reset,change}` | Password reset link, reset, and change while signed in |
 | `/api/spaces` | Create a trial workspace |
 | `/api/spaces/{space}` | Read the current role-scoped snapshot |
 | `/agents`, `/leads`, `/tasks/{id}` under the workspace | Create and update records |
@@ -143,8 +170,8 @@ The Python tests use temporary databases and mock outbound requests. The Node 22
 ### Before a live pilot
 
 1. Validate the separately versioned Control Plane and Studio against a staging tenant. Map numbers, approved profiles, consent, protected contacts, calling hours and tenant-specific routing. Support inbound and outbound lifecycles, connected-time reservations and reconciliation before live metering.
-2. Separate trial and commercial entitlements. Replace practice endpoints in any live deployment. Add verified identity, operator MFA, recovery, stronger rate limits, privacy and retention controls, plus scoped reporting and audit export.
+2. Separate trial and commercial entitlements. Replace practice endpoints in any live deployment. Add verified identity, required two-factor sign-in for operators and owners with an encrypted secret store, shared rate limits, privacy and retention controls, plus scoped reporting and audit export.
 3. Exercise Razorpay test checkout and webhook delivery end to end. Implement refunds, settlement review, tax documents and credit adjustments before enabling real collections.
 4. Validate a signed n8n staging workflow against test destinations, including duplicate suppression, receipt capture and rollback. Maintain an independently versioned staging workflow.
-5. Verify responsive layouts, backups, recovery and load before release. Move to PostgreSQL with scoped row policies and pagination before multi-instance rollout. Keep any existing deployment independent until approved.
+5. Verify responsive layouts, a restore from `backup.py`, recovery and load before release. Move to PostgreSQL with scoped row policies and pagination before multi-instance rollout. Keep any existing deployment independent until approved.
 

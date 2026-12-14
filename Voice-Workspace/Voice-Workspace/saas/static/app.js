@@ -69,7 +69,7 @@ async function api(path,method='GET',body,key){
         ...(key?{'Idempotency-Key':key}:{})},body:body===undefined?undefined:JSON.stringify(body)});
     const data=await response.json().catch(()=>({}));
     if(!response.ok){
-        if(response.status===401&&path!=='/api/login'){login();if(path==='/api/me')return null}
+        if(response.status===401&&!path.startsWith('/api/login')){login();if(path==='/api/me')return null}
         const err=new Error(typeof data.detail==='string'?data.detail:'Could not complete request. Refresh and check the record.');
         err.status=response.status;throw err;
     }
@@ -88,11 +88,56 @@ function login(newUser=false){
         ${newUser?field('Setup or invitation code','code','','password'):''}
         ${submit(newUser?'Create account':'Sign in')}</form>
         ${btn(newUser?'Already registered? Sign in':'Create an account',newUser?'login':'signup','link')}
+        ${newUser?'':btn('Forgot password?','forgot','link')}
         <p class="tiny">Pilot environment · Use sample contacts. Calls and payment flows are for testing.</p>`);
     formHandler(document.querySelector('.access form'),async data=>{
-        await api(newUser?'/api/signup':'/api/login','POST',data);
+        if((await api(newUser?'/api/signup':'/api/login','POST',data)).mfa)return mfaStep();
         await boot();
     });
+}
+// Two-factor sign-in, password reset and sessions
+const codeField=()=>'<label>Authentication code · 6 digits, or a recovery code<input name="code" required maxlength="20" autocomplete="one-time-code" autocapitalize="none" spellcheck="false"></label>',
+    secret=(title,key,auto='new-password')=>`<label>${title}<input type="password" name="${key}" autocomplete="${auto}" required minlength="12" maxlength="128"></label>`;
+function mfaStep(){
+    access(`<div><h1>Two-factor sign-in</h1><p class="sub">Enter the code from your authenticator app. Lost your phone? Use one of your recovery codes.</p></div>
+        <form class="stack">${codeField()}${submit('Verify')}</form>${btn('Back to sign in','login','link')}`);
+    formHandler(document.querySelector('.access form'),async data=>{await api('/api/login/mfa','POST',data);await boot()});
+}
+function forgot(){
+    access(`<div><h1>Reset your password</h1><p class="sub">Enter your account email. We send a link that works once, for 30 minutes.</p></div>
+        <form class="stack">${field('Email','email','','email')}${submit('Send reset link')}</form>${btn('Back to sign in','login','link')}`);
+    formHandler(document.querySelector('.access form'),async data=>{
+        const r=await api('/api/password/forgot','POST',data);
+        access(`<div><h1>Check your email</h1><p class="sub">${esc(r.detail)}</p></div>`+(r.delivery==='log'?
+            info('Email is not set up on this pilot server, so the link is written to the server log only. Ask your operator for it.','amber'):'')+
+            btn('Back to sign in','login','primary'));
+    });
+}
+function resetForm(token){
+    access(`<div><h1>Choose a new password</h1><p class="sub">At least 12 characters. Every device signed in to this account will be signed out.</p></div>
+        <form class="stack">${secret('New password','password')}${secret('Repeat new password','again')}${submit('Set password')}</form>${btn('Back to sign in','login','link')}`);
+    formHandler(document.querySelector('.access form'),async data=>{
+        if(data.password!==data.again)throw Error('The passwords do not match');
+        await api('/api/password/reset','POST',{token,password:data.password});
+        login(); notify('Password changed. Sign in with your new password.');
+    });
+}
+async function mfaOn(){
+    const s=await api('/api/mfa/setup','POST');
+    panel('Turn on two-factor sign-in',info('Add this account to an authenticator app: type the setup key, or paste the setup link. They are shown only now.','blue')+
+        `<label>Setup key<input readonly value="${esc(s.secret.match(/.{1,4}/g).join(' '))}"></label><label>Setup link<input readonly value="${esc(s.uri)}"></label>`+
+        '<label>6-digit code from the app<input name="code" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label>',
+        'Turn on',async x=>{
+            const {codes}=await api('/api/mfa/confirm','POST',x);
+            account=await api('/api/me'); await refresh(7);
+            panel('Save your recovery codes',info('Each code signs you in once if you lose your phone. They are shown only now, so store them somewhere safe. Your other sessions were signed out.','amber')+
+                `<ul class="codes">${codes.map(c=>`<li><code>${esc(c)}</code></li>`).join('')}</ul>`+btn('I have saved them','close','primary'));
+        });
+}
+async function devices(){
+    const list=await api('/api/sessions');
+    panel('Active sessions',list.map(s=>item(s.device,'Signed in '+stamp(s.created)+' IST',s.current?pill('This device','green'):btn('Sign out','endsession:'+s.id,'link'))).join('')+
+        (list.length>1?btn('Sign out all other sessions','endothers','primary'):info('No other sessions.')));
 }
 async function boot(target=sid){
     account=await api('/api/me');
@@ -397,6 +442,10 @@ function settings(){
         ${item('Live calling',t.live_calls?'On · campaigns place real calls through the Control Plane':'Off · practice calls only','')}
         ${item('Campaign calling hours',t.solution.calling_hours.start+':00–'+t.solution.calling_hours.end+':00 IST','')}
         ${Object.entries(t.solution.outcomes).map(([n,o])=>item(n,o.next?o.next+' · '+(o.due?'due in '+o.due/3600+' h':'due now'):'No follow-up task',o.priority?pill('Priority','red'):'')).join('')}`)}
+        ${card(`<div class="row"><h2>Security</h2>${pill(account.mfa?'Two-factor on':'Two-factor off',account.mfa?'green':'amber')}</div>
+        <p class="sub">Two-factor sign-in asks for a code from an authenticator app after your password.</p>
+        ${!account.mfa&&(owner()||account.operator)?info('You '+(account.operator?'operate this platform':'own this business')+'. Turn on two-factor sign-in to protect it.','amber'):''}
+        <div class="actions sp">${account.mfa?btn('Turn off two-factor','mfaOff'):btn('Turn on two-factor','mfaOn','primary')}${btn('Change password','password')}${btn('Active sessions','devices','link')}</div>`)}
         ${card(`<div class="row"><h2>Members</h2>${owner()?btn('Invite staff','invite','link',11):''}</div>`+t.members.map(m=>
             item(m.name,m.role,owner()&&m.role==='staff'?btn('Revoke','revoke:'+m.id,'link'):av(m.name))).join(''))}</div>
         ${owner()?`<div class="card inner sp"><h2>Recent activity</h2>${t.audit.map(a=>item(a.event,stamp(a.at),pill(by(t.members,a.actor)?.name||'System'))).join('')}</div>`:''}`;
@@ -539,7 +588,18 @@ function chip(f){
 // Explicit handler map keeps user content out of executable code.
 const handlers={
     admin,hold,
-    close,login:()=>login(),signup:()=>login(true),logout:async()=>{await api('/api/logout','POST');login()},
+    close,login:()=>login(),signup:()=>login(true),forgot,mfaOn,devices,
+    mfaOff:()=>panel('Turn off two-factor sign-in',info('Your account will need only a password. Your other sessions will be signed out.','amber')+codeField(),'Turn off',async x=>{
+        await api('/api/mfa/disable','POST',x); account=await api('/api/me'); await refresh(7,'Two-factor sign-in is off');
+    }),
+    password:()=>panel('Change password',secret('Current password','current','current-password')+secret('New password','password')+secret('Repeat new password','again')+
+        info('Your other sessions will be signed out.'),'Change password',async x=>{
+        if(x.password!==x.again)throw Error('The new passwords do not match');
+        await api('/api/password/change','POST',{current:x.current,password:x.password});
+        close(); notify('Password changed. Your other sessions were signed out.');
+    }),
+    endsession:async id=>{await api('/api/sessions/'+id+'/revoke','POST');await devices();notify('Session signed out')},
+    endothers:async()=>{const r=await api('/api/sessions/revoke-others','POST');await devices();notify(r.revoked+' other sessions signed out')},logout:async()=>{await api('/api/logout','POST');login()},
     join:()=>panel('Join workspace',field('Invitation code','code','','password'),'Join',async x=>await boot((await api('/api/join','POST',x)).id)),
     go,spaces,newSpace,switch:id=>boot(id),refresh:()=>refresh(page,'Updated'),
     more:()=>panel('Workspace menu','<div>'+nav()+'</div>'+btn('Refresh','refresh')+btn('Switch workspace','spaces')+btn('Sign out','logout')),
@@ -569,7 +629,10 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!busy)close()});
 safely(async()=>{
-    await boot(new URLSearchParams(location.search).get('space')||'');
+    const params=new URLSearchParams(location.search), reset=params.get('reset');
+    // Keep the reset token out of browser history once it has been read.
+    if(reset){globalThis.history?.replaceState(null,'','/');return resetForm(reset)}
+    await boot(params.get('space')||'');
     if(t&&owner()&&location.search.includes('billing'))go(6);
 });
 
