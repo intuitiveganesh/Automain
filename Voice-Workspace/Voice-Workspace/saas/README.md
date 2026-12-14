@@ -98,6 +98,32 @@ Staff can mark a lead "Do not contact" in the lead editor. It blocks the lead fr
 
 Under Automations an owner writes rules: when a call ends with an outcome (or any outcome), queue an action such as WhatsApp after a delay, with a message template. Placeholders are `{name}`, `{business}`, `{agent}`, `{next_step}` and `{due}` (IST); anything else in braces without spaces is rejected, and templates are never run as format strings. Once an action has a rule, active or paused, only active matching rules queue it, so pausing a rule sends fewer messages; an action without any rules keeps the plain one-job-per-call behaviour. The first matching rule by creation order wins. WhatsApp still needs the contact's opt-in when queuing, and delivery is suppressed if consent is withdrawn, the action is turned off, or the rule is deactivated or removed. The rendered message is shown on the queued job and included in the signed staging payload as `message`. That message contains the contact's name, so the staging receiver gets personal data: review it as a data-sharing point before any live use. Nothing is sent to WhatsApp from this app unless live WhatsApp is configured (see below); then a WhatsApp rule also names an approved Meta template, its language and the placeholders that fill its body, in order.
 
+## Reports
+
+**Reports** (under Operations, for owners and staff) shows counts for a range of IST calendar days: presets for 7 days, 30 days and this month, or two chosen dates. `from` and `to` are both included. Without them the range is the last 7 days ending today. A range may cover at most 92 days, and a start after the end is refused. Every number is counted by SQL or Python from stored rows when the page loads. Nothing is estimated, sampled or decided by an AI model. Money figures are returned to owners only. `/reports.csv` has one row per number: `Metric`, `Day or group` (an IST day, a name, or empty for a total) and `Value`. It uses the inbox export's formula neutralising and a UTF-8 byte order mark.
+
+A call belongs to the IST day of `calls.created`, the time it was recorded. For a live call that is when the Control Plane reported it, not when it started.
+
+| Metric | Exact definition |
+|---|---|
+| `calls.practice`, `calls.live` per day | Calls recorded that day. A call is live if it has a `live_calls` row. Otherwise it is practice, including practice campaign calls. |
+| `calls.total` | All calls in the range. |
+| `calls.by_outcome`, `calls.by_language` | Calls grouped by their stored outcome or language, largest first. A name that is no longer in the workspace's list is still counted and is marked `current: false` (shown as *Removed*). |
+| `calls.escalated`, `calls.escalation_rate` | Calls with outcome `Escalated`, and that count divided by `calls.total`, rounded to 4 decimals. Empty when there are no calls. |
+| `followups.created` | Follow-up tasks whose call is in the range. One task is made per call whose outcome has a next step. |
+| `followups.resolved`, `followups.open` | Of those, tasks marked completed now, and tasks not completed now. |
+| `followups.overdue` | Of the open ones, tasks whose due time is at or before the time of the request. This is the inbox's overdue rule. |
+| `followups.median_seconds`, `followups.p90_seconds` | Seconds from the call to the moment its task was last marked completed. The median is the middle value, or the mean of the two middle values. The 90th percentile uses the nearest-rank method: the value at position ⌈0.9 × n⌉ in ascending order. Empty when nothing was measured. |
+| `followups.measured` | The resolved tasks that have a resolution time. Times are kept in `task_resolutions` from this release on: a task is stamped when it changes from open to completed, editing a completed task keeps the stamp, and reopening it removes the stamp. Tasks completed before this release count as resolved but are not measured. |
+| `campaign.*` per campaign | Campaigns created in the range, with each audience row as it stands now. `audience`: contacts. `queued`: not attempted yet. `dialed`: in state dialing, review or done. `done`: a call was recorded. `unreached`: dialed but no call recorded yet (dialing or review). `excluded`: skipped. |
+| `campaign.excluded.<reason>` | Excluded rows by the reason stored for a live run (`no_opt_in`, `do_not_contact`, `no_phone`, `paused`, `campaign_stopped`, `phone_changed`, `outside_hours`). A practice run does not store a reason, so its rows appear as `not_recorded`. |
+| `whatsapp.jobs` by status | WhatsApp action jobs whose call is in the range, grouped by current status (for example queued, sent, delivered, read, failed, review). |
+| `minutes.used_seconds` per day | The sum of seconds debited by `call/` ledger rows on that IST day. This is what was charged, which can be less than the call's length when a live call ran past the balance. Expiry and plan replacement rows (`replace/`) are not usage. |
+| `money.seconds_bought` (owners) | Seconds credited by `order/` ledger rows in the range, from paid orders. Trial minutes are not included. |
+| `money.paid_orders`, `money.paid_paise` (owners) | Orders with status `paid` and `paid_at` in the range: their number and the sum of their `paise`. |
+
+The balance itself still comes from grants, never from summing these ledger rows (see [Routes and accounting](#routes-and-accounting)).
+
 ## Routes and accounting
 
 Inspect `/openapi.json` for typed request bodies. Browser mutations require `X-Voice-Client: web` and same-origin access. A signed gateway callback uses its own authentication. Supply an `Idempotency-Key` on call creation, campaign creation and transitions, and order creation. A retry with different input under the same key fails.
@@ -120,6 +146,7 @@ Inspect `/openapi.json` for typed request bodies. Browser mutations require `X-V
 | `/rules`, `/rules/{id}` (PUT, DELETE with `?version=`), `/rules/preview` | Owner message rules, deletion, and a side-effect-free template preview |
 | `/api/whatsapp/webhook` (GET, POST) | Meta verification and signed WhatsApp status and inbound events, only when live WhatsApp is on |
 | `/inbox`, `/inbox.csv` | Follow-up inbox with state, priority, owner, language and search filters; CSV of the same rows |
+| `/reports`, `/reports.csv` with `?from=YYYY-MM-DD&to=YYYY-MM-DD` | Counts for a range of IST days (see [Reports](#reports)) and the same numbers as a CSV |
 | `/tasks/{id}/draft` | Copy-only follow-up message in the call's language. Nothing is sent |
 | `/orders`, `/orders/{id}/practice`, `/orders/{id}/checkout` | Order creation and disjoint settlement paths |
 | `/api/operator`, `/api/operator/{space}` | Operator health summary and reasoned holds |

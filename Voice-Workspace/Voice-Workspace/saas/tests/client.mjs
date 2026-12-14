@@ -49,14 +49,14 @@ try {
     async function settle(){
         for(let i=0;i<500&&app.busy();i++)await wait(10);
         assert(!app.busy());
-        for(const id of ['workspace','box','inboxtabs','inboxrows']){
+        for(const id of ['workspace','box','inboxtabs','inboxrows','reportrange','reportbody']){
             for(const [,action] of (el(id).innerHTML??'').matchAll(/data-action="([^":]+).*?"/g)){
                 assert(Object.hasOwn(app.handlers,action),'Unknown action '+action);
             }
         }
     }
     async function click(action){
-        assert(['workspace','box','inboxtabs','inboxrows'].map(id=>el(id).innerHTML??'').join('').includes('data-action="'+action+'"'),action);
+        assert(['workspace','box','inboxtabs','inboxrows','reportrange','reportbody'].map(id=>el(id).innerHTML??'').join('').includes('data-action="'+action+'"'),action);
         listener({target:{closest:()=>({dataset:{action}})}});
         await settle();
     }
@@ -210,6 +210,24 @@ try {
     await click('campaign');
     await send({agent:'0',language:'3',name:'Batch 2',audience:'0'});
     assert(el('workspace').innerHTML.includes('&lt;Tamil&gt;') && !el('workspace').innerHTML.includes('<Tamil>'));
+    // Reports: presets, a custom range, a refused range, escaped names and a CSV link that follows the dates.
+    await click('go:9');
+    const report=()=>el('reportbody').innerHTML;
+    assert(report().includes('Calls per day') && report().includes('role="img"') && report().includes('Show daily numbers'));
+    assert(report().includes('Purchases') && report().includes('₹399'));  // owner: the paid pack
+    assert(report().includes('&lt;Tamil&gt;') && !report().includes('<Tamil>'));
+    assert(el('reportcsv').href.includes('/reports.csv?from='));
+    await click('range:30');
+    assert(el('reportrange').innerHTML.includes('aria-pressed="true" data-action="range:30"'));
+    el('repfrom').value='2026-01-01'; el('repto').value='2026-01-02';
+    await click('range:custom');
+    assert(el('reportcsv').href.endsWith('/reports.csv?from=2026-01-01&to=2026-01-02'));
+    assert(report().includes('No campaigns created in this range') && el('reportnote').textContent.includes('2 days'));
+    el('repto').value='2026-06-01';
+    await click('range:custom');
+    assert.equal(el('toast').textContent,'Choose at most 92 days');
+    await click('range:month');
+    assert(el('reportrange').innerHTML.includes('aria-pressed="true" data-action="range:month"'));
     await click('go:7');
     await click('admin');
     await click('hold:'+app.state().workspace.id+':pause');

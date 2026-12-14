@@ -17,6 +17,7 @@ import connectors
 import inbox
 import limits
 import live
+import reports
 import security
 import solutions
 import whatsapp
@@ -87,6 +88,7 @@ app.include_router(business.router)
 app.include_router(connectors.router)
 app.include_router(solutions.router)
 app.include_router(inbox.router)
+app.include_router(reports.router)
 app.include_router(automation.router)
 app.include_router(live.router)
 app.include_router(whatsapp.router)
