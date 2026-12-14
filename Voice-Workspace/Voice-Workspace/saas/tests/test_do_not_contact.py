@@ -1,3 +1,5 @@
+import time
+
 from tests.test_pilot import Base
 import core
 
@@ -134,3 +136,34 @@ class NumberLevel(Base):
         lead2 = self.client.post(other + "/leads", json=dict(name="Elsewhere", reference="n-1", voice=True, whatsapp=True,
                                  evidence="Form", phone=number)).json()["id"]
         self.assertEqual(next(l for l in self.client.get(other).json()["leads"] if l["id"] == lead2)["dnc"], 0)
+
+    def test_staff_cannot_move_a_stopped_number_off_the_flagged_lead(self):
+        number = "+910000077777"
+        first = self.client.post(self.url + "/leads", json=dict(name="First", reference="m-1", voice=True, whatsapp=True,
+                                 evidence="Practice form", phone=number)).json()["id"]
+        with core.tx() as db:  # the contact's own STOP reply (no actor), as the WhatsApp webhook sets it
+            db.execute("INSERT INTO do_not_contact VALUES(?,?,NULL,?)", (self.space, first, core.now()))
+        staff, _ = self.staff()
+        r = staff.put(self.url + "/leads/" + first, json=dict(name="First", reference="m-1", voice=True, whatsapp=True,
+                      phone="", version=1))
+        self.assertEqual(r.status_code, 403)  # clearing or changing the number needs the owner and evidence
+        r = self.client.put(self.url + "/leads/" + first, json=dict(name="First", reference="m-1", voice=True,
+                            whatsapp=True, phone="", version=1))
+        self.assertEqual(r.status_code, 422)
+        with core.tx(False) as db:
+            self.assertEqual(core.phone(db, self.space, first), number)
+
+    def test_snapshot_stays_fast_with_many_leads(self):
+        with core.tx() as db:
+            for i in range(3000):
+                ident = "%024x" % (i + 1)
+                db.execute("INSERT INTO leads(space,id,name,reference,voice,whatsapp,note,version,updated) "
+                           "VALUES(?,?,?,?,1,1,'',1,0)", (self.space, ident, "L%d" % i, "p-%d" % i))
+                db.execute("INSERT INTO lead_phones VALUES(?,?,?,0)", (self.space, ident, "+9100000%05d" % (i % 2900)))
+                if i % 50 == 0 and i < 2900:  # 58 flagged; leads 2900 and 2950 share two of their numbers
+                    db.execute("INSERT INTO do_not_contact VALUES(?,?,NULL,0)", (self.space, ident))
+        started = time.perf_counter()
+        leads = self.client.get(self.url).json()["leads"]
+        self.assertLess(time.perf_counter() - started, 1.5)
+        self.assertEqual(sum(l["dnc"] for l in leads), 60)
+        self.assertEqual(sum(l["dnc_by"] == "number" for l in leads), 2)

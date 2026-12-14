@@ -104,13 +104,15 @@ def snapshot(request: Request, space: str):
             "members": rows(db, "SELECT id,name,role FROM team JOIN users ON team.user=users.id WHERE space=?", space),
             "balance": billing.funds(db, space),
             "live_calls": live.enabled(space),
-            "leads": [dict(l, phone=masked(l["phone"])) for l in rows(db, """SELECT l.*,p.phone,
-                          EXISTS(SELECT 1 FROM do_not_contact d WHERE d.space=l.space AND (d.lead=l.id OR d.lead IN
-                            (SELECT o.lead FROM lead_phones o WHERE o.space=l.space AND o.phone=p.phone))) dnc,
-                          COALESCE((SELECT CASE WHEN d.actor IS NULL THEN 'contact' ELSE 'staff' END FROM do_not_contact d
-                           WHERE d.space=l.space AND d.lead=l.id), CASE WHEN p.phone IS NOT NULL THEN 'number' END) dnc_by
+            "leads": [dict(l, phone=masked(l["phone"])) for l in rows(db, """WITH stopped AS (
+                            SELECT DISTINCT o.phone FROM do_not_contact d JOIN lead_phones o ON o.space=d.space AND o.lead=d.lead
+                            WHERE d.space=?)
+                          SELECT l.*,p.phone,(own.lead IS NOT NULL OR p.phone IN (SELECT phone FROM stopped)) dnc,
+                            CASE WHEN own.lead IS NOT NULL THEN CASE WHEN own.actor IS NULL THEN 'contact' ELSE 'staff' END
+                                 WHEN p.phone IN (SELECT phone FROM stopped) THEN 'number' END dnc_by
                           FROM leads l LEFT JOIN lead_phones p ON p.space=l.space AND p.lead=l.id
-                          WHERE l.space=? ORDER BY l.updated DESC,l.rowid DESC""", space)],
+                          LEFT JOIN do_not_contact own ON own.space=l.space AND own.lead=l.id
+                          WHERE l.space=? ORDER BY l.updated DESC,l.rowid DESC""", space, space)],
             "tasks": rows(db, "SELECT * FROM tasks WHERE space=? ORDER BY closed,due", space),
             "calls": rows(db, """SELECT id,lead,agent,revision,campaign,language,outcome,seconds,created,
                               json_extract(snapshot,'$.name') agent_name FROM calls WHERE space=? ORDER BY rowid DESC""", space),
@@ -179,6 +181,12 @@ def lead(request: Request, space: str, data: Lead, ident: str = ""):
         # A STOP the contact sent themselves (no actor) is cleared only by an owner, with evidence of renewed consent.
         stop = db.execute("SELECT actor FROM do_not_contact WHERE space=? AND lead=?", (space, ident)).fetchone()
         renewed = data.dnc is False and stop is not None and stop["actor"] is None
+        # Moving or clearing the number of a contact who replied STOP would lift the block on that number.
+        moved = (stop is not None and stop["actor"] is None and data.phone is not None
+                 and data.phone != (phone(db, space, ident) or ""))
+        if moved:
+            require(user["role"] == "owner", "Only an owner can change the number of a contact who replied STOP", 403)
+            require(data.evidence.strip(), "Record why the number changes for a contact who replied STOP", 422)
         if renewed:
             require(user["role"] == "owner", "Only an owner can clear the contact's own STOP reply", 403)
             require(data.evidence.strip(), "Record the contact's renewed consent: source and date", 422)
@@ -200,7 +208,8 @@ def lead(request: Request, space: str, data: Lead, ident: str = ""):
             if data.phone:
                 db.execute("INSERT INTO lead_phones VALUES(?,?,?,?)", (space, ident, data.phone, now()))
             audit(db, space, user["id"], "lead.phone_set" if data.phone else "lead.phone_cleared", ident)
-        if data.dnc is not None and data.dnc != do_not_contact(db, space, ident):
+        own = db.execute("SELECT 1 FROM do_not_contact WHERE space=? AND lead=?", (space, ident)).fetchone() is not None
+        if data.dnc is not None and data.dnc != own:  # this lead's own flag; a number-level block stays put
             if data.dnc:
                 db.execute("INSERT INTO do_not_contact VALUES(?,?,?,?)", (space, ident, user["id"], now()))
             else:

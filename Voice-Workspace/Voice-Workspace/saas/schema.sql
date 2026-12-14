@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS do_not_contact(
 CREATE TABLE IF NOT EXISTS lead_phones(
  space TEXT, lead TEXT, phone TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(space,lead),
  FOREIGN KEY(space,lead) REFERENCES leads(space,id));
+CREATE INDEX IF NOT EXISTS lead_phones_phone ON lead_phones(space, phone);
 -- End lead phone numbers.
 -- Live voice through the Control Plane (pilot). Off unless VOICE_LIVE_CALLS=1 and the bridge is bound.
 -- Signed event ids already processed, so a replayed event is not applied twice.

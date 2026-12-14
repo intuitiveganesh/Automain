@@ -113,9 +113,10 @@ def masked(number):
 
 # A lead is do-not-contact if it is flagged, or if another lead in the workspace with the same number is:
 # a STOP belongs to the person's number, so a second lead for that number cannot be used to reach them.
-DNC_SQL = """EXISTS(SELECT 1 FROM do_not_contact d WHERE d.space=:space AND (d.lead=:lead OR d.lead IN (
-    SELECT o.lead FROM lead_phones o JOIN lead_phones p ON p.space=o.space AND p.phone=o.phone
-    WHERE p.space=:space AND p.lead=:lead)))"""
+# Both halves use an index: do_not_contact's key, and lead_phones(space, phone).
+DNC_SQL = """EXISTS(SELECT 1 FROM do_not_contact WHERE space=:space AND lead=:lead) OR EXISTS(
+    SELECT 1 FROM lead_phones p JOIN lead_phones o ON o.space=p.space AND o.phone=p.phone
+    JOIN do_not_contact d ON d.space=o.space AND d.lead=o.lead WHERE p.space=:space AND p.lead=:lead)"""
 
 
 def do_not_contact(db, space, lead):
