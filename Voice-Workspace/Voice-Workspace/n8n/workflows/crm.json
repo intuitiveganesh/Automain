@@ -1,0 +1,134 @@
+{
+  "id": "voiceHubspotCrm1",
+  "name": "Voice: HubSpot contact and note",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "acdaf3d4-7d07-5883-b5fd-2926d397d96f",
+      "name": "From voice entry",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Build the two HubSpot requests from the signed payload. The phone is only present for an opted-in lead.\nconst p = $input.first().json;\nconst properties = { voice_reference: p.lead_reference, firstname: p.lead_name };\nif (p.phone) properties.phone = p.phone;\nconst lines = [\n  `Voice call: ${p.outcome} (${p.language}, ${p.call_seconds} s, ${p.agent_name}, ${p.workspace_name})`,\n  `Next step: ${p.next_step ? p.next_step + ' by ' + p.next_due : 'none'}`,\n  p.message ? `Message: ${p.message}` : '',\n  `Call ${p.call_id}, action ${p.action_id}`,\n].filter(Boolean);\nreturn [{ json: {\n  contact: { inputs: [{ idProperty: 'voice_reference', id: p.lead_reference, properties }] },\n  note: { properties: { hs_timestamp: p.call_at, hs_note_body: lines.join('\\n') } },\n} }];\n"
+      },
+      "id": "33f42936-d6d4-5855-a0c7-adfc1360f5ab",
+      "name": "Build HubSpot requests",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "json",
+        "options": {
+          "timeout": 10000
+        },
+        "url": "https://api.hubapi.com/crm/v3/objects/contacts/batch/upsert",
+        "jsonBody": "={{ JSON.stringify($json.contact) }}"
+      },
+      "id": "63099a4d-f560-5af4-9d1a-29d557d3b136",
+      "name": "Upsert contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "REPLACE_ME",
+          "name": "HubSpot private app (voice)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotAppToken",
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "json",
+        "options": {
+          "timeout": 10000
+        },
+        "url": "https://api.hubapi.com/crm/v3/objects/notes",
+        "jsonBody": "={{ JSON.stringify(Object.assign({ associations: [{ to: { id: $json.results[0].id }, types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: 202 }] }] }, $('Build HubSpot requests').first().json.note)) }}"
+      },
+      "id": "81cf0980-e625-5b17-b384-ec626d4c9d39",
+      "name": "Add note",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        0
+      ],
+      "credentials": {
+        "hubspotAppToken": {
+          "id": "REPLACE_ME",
+          "name": "HubSpot private app (voice)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "From voice entry": {
+      "main": [
+        [
+          {
+            "node": "Build HubSpot requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build HubSpot requests": {
+      "main": [
+        [
+          {
+            "node": "Upsert contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert contact": {
+      "main": [
+        [
+          {
+            "node": "Add note",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": false
+  },
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
