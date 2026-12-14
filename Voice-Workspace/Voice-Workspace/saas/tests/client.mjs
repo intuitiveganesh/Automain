@@ -146,8 +146,11 @@ try {
     assert.equal(by(app.state().jobs,job).status,'delivered');
     await click('rule');
     await click('chip:name');
-    await send({name:'Callback note',outcome:'1',action:'0',template:'Hi {name}, we will call back.',delay:'10',active:'on'});
+    assert(el('box').innerHTML.includes('Live WhatsApp template'));
+    await send({name:'Callback note',outcome:'1',action:'0',template:'Hi {name}, we will call back.',delay:'10',active:'on',
+        wa_template:'callback_note',wa_language:'mr',wa_params:'name, due'});
     assert.deepEqual([app.state().rules[0].outcome,app.state().rules[0].delay],['Callback',600]);
+    assert.deepEqual([app.state().rules[0].wa_template,app.state().rules[0].wa_language,app.state().rules[0].wa_params],['callback_note','mr',['name','due']]);
     assert(el('workspace').innerHTML.includes('Callback note'));
     await click('rule:'+app.state().rules[0].id);
     await click('delrule:'+app.state().rules[0].id);
@@ -160,6 +163,7 @@ try {
     assert.equal(app.state().balance.remaining,17636);
     await click('go:6');
     await click('go:7');
+    assert(el('workspace').innerHTML.includes('Live WhatsApp') && el('workspace').innerHTML.includes('practice delivery only'));
     await click('solution');
     await send({languages:'English\nMarathi\nHindi\n<Tamil>','next:0':'Return the call','due:0':'1','next:1':'Confirm visit','due:1':'1',
         'next:2':'','due:2':'0','next:3':'Human handoff','due:3':'0','priority:3':'on',newname:'Quote sent','next:new':'Send quote','due:new':'2'});
