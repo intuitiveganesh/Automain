@@ -38,7 +38,7 @@ For a non-interactive first run inject `VOICE_SETUP_CODE` from the operator's se
 | Identity | scrypt hashes, hashed session tokens, 12-hour HttpOnly cookies, invite codes, origin checks, login throttling | No email verification, MFA, SSO or password recovery. Any signed-in user can own a new trial business. |
 | Team | Workspace-scoped owner and staff memberships, immediate revocation, owner reassignment of tasks | Staff share that business’s lead, call and task records. The operator sees business metadata and counters only unless also a member. |
 | Agents | Templates, preferences, versioned edits, immutable call snapshots | LiveKit, Bolna, OmniDimension and model choices are metadata. No hosted-engine provisioning. |
-| Voice | Practice transcripts and optional explicit Control Plane simulator command | No automatic phone calls, inbound SIP, recordings or real-time audio. The simulator uses the separate configured draft, not the local FAQ. |
+| Voice | Practice transcripts, optional explicit Control Plane simulator command, and an off-by-default live pilot ([CONTROL_PLANE.md](CONTROL_PLANE.md)) | No phone calls unless the live switch is set for one workspace. No inbound SIP, recordings or real-time audio in this app. The simulator uses the separate configured draft, not the local FAQ. |
 | CRM | Leads, consent history, tasks, owners, due times in IST, search and stale-edit checks | Single small-business snapshot. No automatic refresh, bulk import or scheduling service. |
 | Billing | Per-second grants, expiry, replacements, order history, idempotent captures, test gateway | Test credits only. No live payments, refunds, mandates, tax invoices or automatic renewal. |
 | Actions | Transactional queue, suppression, retry budget, optional signed staging delivery | Practice delivery updates queue status. External delivery requires a separate staging receiver. |
@@ -107,6 +107,10 @@ Reference links include [Orders](https://razorpay.com/docs/api/orders/create/), 
 ### Voice Control Plane
 
 Use only a dedicated sandbox. The CLI requires `VOICE_CP_SPACE` equal to the local workspace ID, `VOICE_CP_TENANT` mapped by the operator, `VOICE_CP_URL` pointing to the sandbox service root and `VOICE_CP_SECRET` containing a sandbox caller key. The assumed draft profile is `assistant@draft`. Set `VOICE_CP_PROFILE` to the provider’s draft identifier if different. Run `python connectors.py SPACE_ID --cp-sim PRACTICE_CALL_ID` for an existing LiveKit preference. The adapter posts a stable idempotency key to `/v1/calls` with `channel=sim`, `test=true`, an empty recipient and no owner approval. It checks the returned tenant and channel, then audits the correlation. This command may use vendor resources even without a phone number. Run the same command again to read that call’s status with GET. Reopen the call details to see the last checked state. No remote transcript, contact or tool arguments are retained. It does not replace the practice transcript or meter the result.
+
+#### Live calls (pilot, off by default)
+
+`VOICE_LIVE_CALLS=1` plus the same `VOICE_CP_*` binding switches that one workspace to live calls. Campaign runs post a real outbound intent per eligible lead instead of simulating. Each lead needs opt-in, no do-not-contact flag, a phone number, calling hours and a minute of balance. Signed `call.completed` events at `/api/control-plane/events` record real calls through the same path as practice calls and debit the connected seconds. Payloads, signing and idempotency are in [CONTROL_PLANE.md](CONTROL_PLANE.md), a proposed contract to confirm with the Control Plane owners before live use.
 
 ### n8n staging receiver
 
