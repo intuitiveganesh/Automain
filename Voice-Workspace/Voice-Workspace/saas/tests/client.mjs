@@ -1,6 +1,6 @@
 // Exercise the actual UI handlers over loopback. Minimal DOM substitutes, not a rendering test.
 import assert from 'node:assert/strict';
-import {randomBytes} from 'node:crypto';
+import {createHmac, randomBytes} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdtemp, rm} from 'node:fs/promises';
@@ -27,11 +27,13 @@ try {
     const http=globalThis.fetch;
     const source=await (await http(origin+'/app.js')).text();
     let cookie='',form,listener;
+    const jar={};  // like a browser: keep every cookie by name
     const elements={};
     const fetch=async(path,init)=>{
         assert(path.startsWith('/api/'));
         const reply=await http(origin+path,{...init,headers:{...init.headers,origin,cookie}});
-        if(reply.headers.has('set-cookie'))cookie=reply.headers.get('set-cookie').split(';')[0];
+        for(const c of reply.headers.getSetCookie()){const pair=c.split(';')[0];jar[pair.split('=')[0]]=pair}
+        cookie=Object.values(jar).join('; ');
         return reply;
     };
     const formNode=()=>form={};
@@ -183,11 +185,50 @@ try {
     await send({email:'staff@example.test'});
     assert(el('box').innerHTML.includes('Invitation ready'));
     await click('close');
+    // Security: forgot password, two-factor on, sign in with a recovery code, sessions, password change, two-factor off.
+    const totp=(key,step)=>{const b=Buffer.alloc(8);b.writeBigUInt64BE(BigInt(step));const h=createHmac('sha1',key).update(b).digest(),o=h[19]&15;
+        return String((h.readUInt32BE(o)&0x7fffffff)%1e6).padStart(6,'0')};
+    const b32=s=>Buffer.from([...s].map(c=>'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5,'0')).join('').match(/.{8}/g).map(x=>parseInt(x,2)));
+    await click('go:7');
+    assert(el('workspace').innerHTML.includes('Two-factor off') && el('workspace').innerHTML.includes('Turn on two-factor sign-in to protect it'));
+    await click('mfaOn');
+    const key=b32(el('box').innerHTML.match(/Setup key<input readonly value="([A-Z2-7 ]+)"/)[1].replaceAll(' ',''));
+    const step=Math.floor(Date.now()/30000);
+    await send({code:totp(key,step)});
+    const recovery=el('box').innerHTML.match(/<code>([a-z2-7]{4}-[a-z2-7]{4})<\/code>/)[1];
+    await click('close');
+    assert(el('workspace').innerHTML.includes('Two-factor on'));
+    await click('devices');
+    assert(el('box').innerHTML.includes('This device'));
+    await click('close');
+    await click('spaces');
+    await click('logout');
+    await click('forgot');
+    await send({email:'owner@example.test'});
+    assert(el('workspace').innerHTML.includes('server log'));
+    await click('login');
+    await send({email:'owner@example.test',password});
+    assert(el('workspace').innerHTML.includes('Two-factor sign-in') && !app.state());
+    await send({code:'000000'});
+    assert.equal(el('toast').textContent,'Invalid code');
+    await send({code:recovery});
+    assert.equal(app.state().balance.remaining,17636);
+    await click('go:7');
+    await click('password');
+    await send({current:password,password:'a-different-password',again:'not-the-same-password'});
+    assert.equal(el('toast').textContent,'The new passwords do not match');
+    await send({current:password,password:'a-different-password',again:'a-different-password'});
+    await click('password');
+    await send({current:'a-different-password',password,again:password});
+    assert(el('toast').textContent.startsWith('Password changed'));
+    await click('mfaOff');
+    await send({code:totp(key,step+1)});
+    assert(el('workspace').innerHTML.includes('Two-factor off'));
     await click('spaces');
     await click('logout');
     await send({email:'owner@example.test',password});
     assert.equal(app.state().balance.remaining,17636);
-    console.log('All eight views, forms, campaign, task, job retry, payment and session persistence passed');
+    console.log('All eight views, forms, campaign, task, job retry, payment, two-factor, password and session persistence passed');
 }finally{
     if(server.exitCode===null&&server.pid){const finished=once(server,'exit'); server.kill(); await finished}
     await rm(root,{recursive:true,force:true});

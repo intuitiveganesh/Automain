@@ -94,6 +94,20 @@ CREATE TABLE IF NOT EXISTS lead_phones(
  space TEXT, lead TEXT, phone TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(space,lead),
  FOREIGN KEY(space,lead) REFERENCES leads(space,id));
 -- End lead phone numbers.
+-- Hardening: two-factor sign-in, session details and password reset. Tokens and codes are stored as digests only.
+CREATE TABLE IF NOT EXISTS mfa(
+ user TEXT PRIMARY KEY REFERENCES users, secret TEXT NOT NULL, active INTEGER NOT NULL,
+ last_step INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS recovery_codes(
+ user TEXT REFERENCES users, digest TEXT, PRIMARY KEY(user,digest));
+CREATE TABLE IF NOT EXISTS mfa_pending(
+ digest TEXT PRIMARY KEY, user TEXT REFERENCES users, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS session_details(
+ digest TEXT PRIMARY KEY REFERENCES sessions ON DELETE CASCADE, id TEXT UNIQUE NOT NULL,
+ created INTEGER NOT NULL, device TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS password_resets(
+ digest TEXT PRIMARY KEY, user TEXT REFERENCES users, expires INTEGER NOT NULL);
+-- End hardening.
 CREATE INDEX IF NOT EXISTS history ON calls(space,created DESC);
 CREATE INDEX IF NOT EXISTS due_jobs ON jobs(status,due);
 CREATE INDEX IF NOT EXISTS pending ON tasks(space,closed,due);

@@ -14,6 +14,7 @@ from core import (COOKIE, PREFIX, Action, Input, Label, Plan, Text, audit, diges
                   member, now, one, require, rows, signed_in, tx, uid)
 
 router = APIRouter()
+PENDING = "voice_mfa"
 Email = Annotated[str, StringConstraints(strip_whitespace=True, max_length=180, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
 
 
@@ -51,23 +52,49 @@ def password_hash(password, salt):
                           maxmem=64*1024*1024).hex()
 
 
-def throttle(request):
-    bucket = digest(request.client.host if request.client else "local")
+def throttle(request, *scopes):
+    """25 attempts per five minutes from this client address, and for each extra scope such as one account."""
     with tx() as db:
         db.execute("DELETE FROM attempts WHERE expires<=?", (now(),))
-        db.execute("""INSERT INTO attempts VALUES(?,1,?) ON CONFLICT(bucket)
-                      DO UPDATE SET tries=tries+1""", (bucket, now()+300))
-        require(one(db, "SELECT tries FROM attempts WHERE bucket=?", bucket)["tries"] <= 25,
-                "Too many attempts. Try again in five minutes.", 429)
+        for scope in (request.client.host if request.client else "local", *scopes):
+            bucket = digest(scope)
+            db.execute("""INSERT INTO attempts VALUES(?,1,?) ON CONFLICT(bucket)
+                          DO UPDATE SET tries=tries+1""", (bucket, now()+300))
+            require(one(db, "SELECT tries FROM attempts WHERE bucket=?", bucket)["tries"] <= 25,
+                    "Too many attempts. Try again in five minutes.", 429)
 
 
-def session(db, response, user):
+def device(request):
+    """A short label such as 'Firefox on Windows'. The raw user agent is not kept."""
+    agent = request.headers.get("user-agent", "")
+    browser = next((n for k, n in (("Edg/", "Edge"), ("Firefox/", "Firefox"), ("Chrome/", "Chrome"),
+                                   ("Safari/", "Safari")) if k in agent), "")
+    system = next((n for k, n in (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"),
+                                  ("Windows", "Windows"), ("Mac OS X", "macOS"), ("Linux", "Linux")) if k in agent), "")
+    return " on ".join(filter(None, (browser, system))) or "Other device"
+
+
+def cookie(response, name, token, age):
+    response.set_cookie(name, token, max_age=age, httponly=True, samesite="strict",
+                        secure=os.getenv("VOICE_HTTPS") == "1")
+
+
+def session(db, response, user, request):
     token = secrets.token_urlsafe(32)
     db.execute("DELETE FROM sessions WHERE expires<=?", (now(),))
     db.execute("INSERT INTO sessions VALUES(?,?,?)", (digest(token), user, now()+43200))
-    response.set_cookie(COOKIE, token, max_age=43200, httponly=True, samesite="strict",
-                        secure=os.getenv("VOICE_HTTPS") == "1")
+    db.execute("INSERT INTO session_details VALUES(?,?,?,?)", (digest(token), uid(), now(), device(request)))
+    cookie(response, COOKIE, token, 43200)
     return {"id": user}
+
+
+def pending(db, response, user):
+    """The password was right and two-factor is on: a five-minute token for /api/login/mfa, not a session."""
+    token = secrets.token_urlsafe(32)
+    db.execute("DELETE FROM mfa_pending WHERE expires<=?", (now(),))
+    db.execute("INSERT INTO mfa_pending VALUES(?,?,?)", (digest(token), user, now()+300))
+    cookie(response, PENDING, token, 300)
+    return {"mfa": True}
 
 
 def join(db, email, user, code):
@@ -96,7 +123,7 @@ def signup(request: Request, response: Response, data: Signup):
             db.execute("INSERT INTO operators VALUES(?)", (user,))
         else:
             join(db, email, user, data.code)
-        return session(db, response, user)
+        return session(db, response, user, request)
 
 
 @router.post("/api/login")
@@ -107,7 +134,9 @@ def login(request: Request, response: Response, data: Login):
     salt, stored = row["password"].split(":") if row else (uid(), "")
     require(hmac.compare_digest(password_hash(data.password, salt), stored), "Invalid email or password", 401)
     with tx() as db:
-        return session(db, response, row["id"])
+        if db.execute("SELECT 1 FROM mfa WHERE user=? AND active=1", (row["id"],)).fetchone():
+            return pending(db, response, row["id"])
+        return session(db, response, row["id"], request)
 
 
 @router.post("/api/logout")
@@ -123,7 +152,8 @@ def me(request: Request):
     with tx(False) as db:
         u = signed_in(db, request)
         operator = db.execute("SELECT 1 FROM operators WHERE user=?", (u["id"],)).fetchone()
-        return {**u, "operator": bool(operator), "spaces": rows(db, """SELECT s.id,s.name,t.role FROM team t
+        mfa = db.execute("SELECT 1 FROM mfa WHERE user=? AND active=1", (u["id"],)).fetchone()
+        return {**u, "operator": bool(operator), "mfa": bool(mfa), "spaces": rows(db, """SELECT s.id,s.name,t.role FROM team t
                 JOIN spaces s ON s.id=t.space WHERE t.user=? ORDER BY s.rowid""", u["id"])}
 
 
