@@ -47,3 +47,229 @@ flowchart TD
     B1 --> E[Students and Parents]
     C1 --> F[Patients]
     D1 --> G[Property Buyers]
+
+
+
+
+
+
+
+
+
+
+
+
+
+# AI Voice Calling Agent: Architecture and Internals
+
+A real-time AI agent that places and takes phone calls, holds a natural conversation in Indian languages (Hindi, Marathi, English, code-mixed), takes actions during the call (look up facts, book, send messages, transfer to a human), and reports every call for cost and quality tracking.
+
+Design principle: **"the brain is ours, the voice is rented."** Rules, state, data and prompts live in our own Control Plane. Speech, language models and telephony are paid-per-use providers behind switchable adapters.
+
+---
+
+## 1. System overview
+
+```
+                 ┌─────────────────────────── Admin / Studio (web UI) ───────────────────────────┐
+                 │ agent profile, prompt, voices, models, tools on/off, campaigns, calls, scores │
+                 └───────────────┬───────────────────────────────────────────────┬───────────────┘
+                                 │ config (live / draft)                          │ reads
+                                 ▼                                               │
+ Lead sources ──► Workflow engine ──► CONTROL PLANE (FastAPI + Postgres) ◄────────┘
+ (ads, website,    (n8n: CRM,          • calling rules (hours, DNC, protected numbers)
+  WhatsApp, CRM)    follow-ups,        • call state machine
+                    messaging)         • campaign engine (queue, retries, kill switch)
+                         ▲             • tool gateway, event log, cost ledger, scorecard
+                         │               │ dispatch (engine adapter)        ▲ HMAC-signed events + tool calls
+                         │               ▼                                   │
+                         │       ┌───────────────── VOICE ENGINE (cloud worker) ───────────────┐
+                         │       │  Media server room  ◄──►  Agent worker (Python)             │
+                         └───────┤  (WebRTC / SIP)           VAD → STT → LLM → TTS pipeline     │
+                    call report  │                           tools, guards, recorder           │
+                                 └──────┬─────────────────────────┬────────────────────────────┘
+                                        │ SIP trunk                │ WebRTC
+                                        ▼                          ▼
+                               PSTN phone (outbound /      Browser "talk to agent" button,
+                               inbound), WhatsApp calls     test caller (sim)
+```
+
+| Layer | Technology | Role |
+|---|---|---|
+| Media + agent hosting | LiveKit Cloud (agent deployed with `lk agent deploy`, scale-to-zero) | Rooms, SIP participants, worker dispatch |
+| Agent runtime | Python, `livekit-agents` 1.8 | Turn-taking, pipeline, tools |
+| Speech-to-text | Sarvam STT (batch, `codemix`, auto language) or realtime streaming STT | Hears the caller |
+| Thinking | Gemini Flash-Lite (no thinking step, context cache) with an OpenAI model as a hot backup | Decides the reply and tool calls |
+| Text-to-speech | Sarvam Bulbul (Indian voices, 8 kHz μ-law for phone) or Amazon Polly standard | Speaks |
+| Telephony | SIP trunk (Indian DID) via LiveKit outbound/inbound trunks; WhatsApp calling connector | Reaches phones |
+| Control Plane | FastAPI, asyncpg, Postgres on a small VM behind Caddy | Rules, state, data |
+| Workflows | n8n | CRM writes, WhatsApp/email sends, follow-ups, knowledge search |
+| Storage | S3 (private, server-side encryption, 90-day expiry) | Call recordings |
+
+Alternative mode: `VOICE_MODE=realtime` replaces the STT→LLM→TTS chain with one speech-to-speech model (Gemini Live). It is faster but has no Indian accent, so the cascaded pipeline is the default. A second engine (Pipecat) plugs in through the same Control Plane adapter interface.
+
+---
+
+## 2. Call lifecycle
+
+1. **Trigger.** A lead arrives (ad form, website, chat) or a campaign job comes due. The workflow engine or campaign engine asks the Control Plane to place a call.
+2. **Rules check (in code, not AI).** `block_reason()` refuses the call if:
+   - no protected (owner/staff) numbers are configured (fail-safe);
+   - the number is on do-not-call;
+   - it is outside calling hours (10:00–19:00 IST);
+   - the number is protected and the call isn't an approved test.
+3. **State + dispatch.** The call row is created (`queued → dialing`) and the engine adapter dispatches a job to the agent worker with metadata: lead, channel, attempt, Control Plane call id.
+4. **Worker start (~parallel, while the phone rings):**
+   - fetch the live agent config (prompt, voices, models, enabled tools, limits) from the Admin;
+   - pre-load facts that are always needed (next batch dates, ~0.15 s) into the prompt;
+   - create a Gemini context cache for the static prompt part;
+   - build the session and pre-warm the TTS connection;
+   - **synthesize the greeting audio ahead of time**, so the first word plays the instant they answer.
+5. **Dial.** `create_sip_participant(wait_until_answered=True)`. SIP 486/600/603 → `busy`; other failures → `no_answer`. Web calls wait for the browser participant's `answered=1` attribute instead.
+6. **Conversation.** The greeting plays (not interruptible), then the turn loop of §3 runs. Tools run as in §4.
+7. **End.** `end_call(outcome)` waits for the goodbye to finish playing, then hangs up. Watchdogs also end the call:
+   - no voice for 12 s after the greeting → `no_answer`;
+   - caller silent 7 s mid-call → "can you hear me?", then a goodbye;
+   - max call length 8 min, with a wrap-up warning 40 s before.
+8. **Report (shutdown callback, always runs even if setup failed):**
+   - recording upload to S3, in parallel;
+   - full report to the workflow engine: transcript, tools run, unanswered questions, usage;
+   - the `call.ended` event to the Control Plane, which builds cost-ledger lines and scorecard metrics.
+
+**Control Plane state machine** (only the Control Plane moves state; engines only report events):
+
+```
+queued → dialing → ringing → answered → in_conversation → (transferred) → ended → post_processed
+            └→ no_answer | busy | failed | voicemail | engine_error (→ redial) | blocked
+```
+
+Events such as `turn.user` and `turn.agent` imply `in_conversation`. Illegal moves are ignored, so retried or duplicate events are safe.
+
+---
+
+## 3. Turn-taking pipeline (inside one call)
+
+```
+caller audio ─► [noise cancel, optional] ─► Silero VAD ─► end-of-turn (silence ≥ 0.4 s, max 3 s)
+           ─► STT (language auto-detect, code-mix) ─► on_user_turn_completed hook
+           ─► LLM (streamed, ≤160 tokens, preemptive generation) ─► output filters ─► TTS (streamed) ─► caller
+```
+
+| Part | Detail |
+|---|---|
+| Turn detection | Silence-based (VAD), fixed endpointing 0.4–3.0 s. The model-based turn detector was switched off: it judged short answers ("yes", "ok") unfinished and waited the full 3 s. |
+| Preemptive generation | The reply starts generating before the turn is confirmed over |
+| First-turn fix | STT first-turn minimum speech frames lowered from 8 to 2, so a short first answer isn't dropped |
+| Script fix | Caller words mis-transcribed into another Indic script are mapped to Devanagari |
+| "Hello?" after the greeting | Treated as "didn't hear you": a short re-introduction, not taken as a yes |
+| Language follower | Detects Hindi or Marathi in the caller's words and switches voice and language mid-call |
+| Endpointing per question (optional) | A longer wait after an open question, a shorter one after a yes/no question |
+| Interruptions | Allowed after the greeting. False interruptions resume. |
+| Fillers | A slow tool (> 0.3 s with nothing said yet) plays a short holding line ("one moment…") instead of dead air |
+
+**Output filters (`tts_node`), applied to every reply before speech:**
+- **One question per reply.** Anything after the first question is cut, which keeps the conversation natural on the phone.
+- **Sentence chunking.** Speech starts on the first complete sentence.
+- **Polish.** Removes forbidden words and markup, normalises numbers, dates and currency into speakable text, and applies a pronunciation dictionary.
+- **Leak guard.** If the model writes an action as text instead of calling the tool, it isn't spoken; it is logged and re-prompted.
+- **Gendered verb forms.** Hindi and Marathi verbs are adjusted for a male agent profile.
+
+**Promise keeper.** After every agent turn, a background check runs. If the agent *said* it would send details or book something but didn't call the tool, the action is completed (once per call) so the promise is kept.
+
+---
+
+## 4. Tools (function calling)
+
+All tools go through one transport, `Call.tool()`. It sends an HMAC-signed POST to the Control Plane tool gateway, or to the workflow engine on the legacy path, with a timeout (8 s by default, 2.5 s for knowledge search). Every result is logged as an event. Test calls run the tools stubbed, or only toward protected numbers.
+
+| Tool | Purpose |
+|---|---|
+| `next_batches` | Open programmes, dates and fees (also preloaded at call start) |
+| `search_knowledge` | Knowledge-base lookup before answering a factual question; times out to "a counsellor will confirm" |
+| `save_lead_details` | Profession, experience, goal, interest, notes into the CRM |
+| `reserve_seat` | Holds a seat; a payment link follows on WhatsApp; full or upcoming programmes go to a waitlist |
+| `send_whatsapp_details` | Details by WhatsApp, strictly once per call |
+| `schedule_callback` | An AI or human callback, inside calling hours |
+| `transfer_to_human` | A live transfer if a counsellor is available, else a WhatsApp hand-off and a callback |
+| `note_unanswered` | Logs knowledge-base gaps for the team |
+| `opt_out` | Do-not-call, or do-not-contact on every channel |
+| `data_deletion_request` | Records the request and stops all contact (privacy compliance) |
+| `machine_answered` | Voicemail, call-screening assistants or recordings: leave the screening message, mark the status |
+| `end_call` | Ends with an outcome: Reserved / Details sent / Callback / Counselor / Not interested / Opted out / Dropped |
+
+Tools can be switched off per agent from the Admin; disabled tools are removed from the model's tool list at call start.
+
+---
+
+## 5. Configuration (no redeploy needed)
+
+The agent fetches its profile at every call start: `stage=live`, or `draft` for test calls from the Admin. The profile holds:
+- **Prompt template** with `{{per-call}}` slots (lead name, programme, call script, last 2 answered calls' summary). It is split into a static part (cached) and a dynamic part.
+- **Voices** per language, in order, with the first used for the greeting. Hindi is first, Marathi follows when the caller speaks Marathi.
+- **Models:** STT, LLM, TTS engine (Sarvam or Polly), cache on/off.
+- **Tools** on/off, **hand-off** settings (counsellor numbers and hours), and **limits** (max call length, silence timeout).
+
+If the config fetch fails, a bundled `fallback.json` keeps the agent working with safe defaults.
+
+---
+
+## 6. Resilience and latency
+
+| Concern | Mechanism |
+|---|---|
+| LLM error or stall | `FallbackAdapter([primary, backup], attempt_timeout=10 s)` switches to the other provider |
+| Prompt cost and latency | Gemini context cache for the static prompt (lives for call length + 2 min) |
+| Cold start | Scale-to-zero worker; a "warm-up" job is sent when a web visitor opens the call dialog |
+| First word delay | Greeting synthesized during ringing; TTS connection pre-warmed; VAD loaded once per process |
+| Runaway cost | Reply token cap of 160; max call 8 min; silence hang-ups |
+| Safety in testing | `VOICE_TEST_PHONE` makes the worker refuse to dial anyone else; sim channel never rings a phone |
+| Duplicate work | Idempotency keys per campaign job; guarded SQL state moves; once-per-call flags on paid actions |
+| Kill switch | Stops every campaign channel at once; calls already ringing still report |
+
+Measured on the cascaded pipeline: median reply ~2.0–2.6 s (end of speech ~0.7 s + LLM first token ~1.0 s + first audio ~0.2 s). The go-live target is p50 ≤ 0.9 s and p95 ≤ 1.6 s, which is **not yet met**.
+
+---
+
+## 7. Observability, quality and cost
+
+- **Event stream** to the Control Plane, HMAC-signed with `sha256(timestamp + "." + body)` and a 5-minute skew limit. Events:
+  - `call.answered`, `turn.user`, `turn.agent`;
+  - `latency` (per-turn breakdown: listening, transcription, LLM first token, first audio);
+  - `tool.result`, `recording.saved`, `call.ended`.
+- **Recording.** The agent records itself (caller on the left channel, agent on the right) and uploads with a stdlib SigV4 PUT at call end. There is no paid media egress. Playback in the Studio uses 30-minute presigned links.
+- **Cost ledger.** At `call.ended`, rupee lines per provider are built from the usage report (STT seconds, LLM tokens, TTS characters, telephony minutes, paid WhatsApp sends) and the `cost_rates` table.
+- **Scorecard.** Per engine and per A/B arm, over N days: answer rate, outcomes, reply-delay p50/p95 against the gate, cost per minute.
+- **Deploy gate.** `deploy-agent.sh` runs the tests plus scripted sim calls scored by `score_call.py` (behaviour rules plus latency limits). A failed gate blocks the deploy unless the owner overrides it. Rollback is `lk agent rollback`.
+
+---
+
+## 8. Security and compliance
+
+- Secrets live only in the agent's cloud secret store and the server `.env`, never in code or exports.
+- Every engine-to-Control Plane call is signed (HMAC). The Studio uses TOTP 2FA, a strict CSP and HSTS.
+- Calling rules are enforced in code in the Control Plane, not by the AI: hours, do-not-call, protected numbers, max 3 attempts with spaced retries.
+- Opt-out and data-deletion are first-class tools. Recordings are kept for 90 days, call data for 1 year.
+- Least-privilege cloud keys: the recorder can only PutObject, the player can only GetObject, and the TTS key can only call SynthesizeSpeech.
+
+---
+
+## 9. Unit economics (per call minute, approximate)
+
+| Item | ₹/min |
+|---|---|
+| STT + LLM + TTS | ~1.1–1.2 |
+| SIP telephony (India) | ~0.4 |
+| Media and agent hosting | ~0 (free tier: 1,000 agent min, 1,000 SIP min per month) |
+| **Total** | **~1.6–1.8** |
+
+Paid WhatsApp follow-ups are extra: ~₹0.12 utility, ~₹0.86 marketing.
+
+---
+
+## 10. Known gaps
+
+- Reply latency is above the go-live target. The tool turn takes two LLM rounds (~3.6–4.4 s).
+- The Studio transcript shows LLM text before the output filters, so it can differ slightly from what was spoken.
+- The recording upload timeout (6 s) may be tight for 8-minute calls.
+- The calling path depends on prepaid provider balances (telephony, STT/TTS, LLM). A zero balance makes calls fail silently, and there is no balance alert yet.
+
