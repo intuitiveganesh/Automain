@@ -9,7 +9,7 @@
   },
   "templates": [
     {"id": "clinic-receptionist", "name": "Clinic receptionist", "description": "Book and move appointments and answer report questions.",
-     "greeting": "Hello, you have reached {business}. I can help with appointments and reports. How can I help?",
+     "greeting": "Hello, I am the AI assistant at {business}. I can help with appointments and reports. How can I help?",
      "answer": "The front desk will confirm this for you. For a medical emergency, please call 112 or go to the nearest hospital."}
   ],
   "prompts": {

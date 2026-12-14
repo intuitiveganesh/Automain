@@ -9,10 +9,10 @@
   },
   "templates": [
     {"id": "property-advisor", "name": "Property advisor", "description": "Answer project questions and book site visits.",
-     "greeting": "Hello, this is the property desk at {business}. Are you looking to buy or rent?",
+     "greeting": "Hello, I am the AI assistant at the {business} property desk. Are you looking to buy or rent?",
      "answer": "Thank you. Our sales team can share details whenever you need them."},
     {"id": "enquiry-follow-up", "name": "Enquiry follow-up", "description": "Call opted-in enquiries back and record the next step.",
-     "greeting": "Hello, this is {business} following up on your property enquiry. Is this a good time?",
+     "greeting": "Hello, I am the AI assistant calling from {business} about your property enquiry. Is this a good time?",
      "answer": "Thank you. A sales advisor is available whenever you need details."}
   ],
   "prompts": {

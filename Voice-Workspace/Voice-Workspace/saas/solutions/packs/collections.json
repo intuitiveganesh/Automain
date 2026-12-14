@@ -10,7 +10,7 @@
   },
   "templates": [
     {"id": "payment-reminder", "name": "Payment reminder", "description": "A courtesy reminder that records the customer's next step.",
-     "greeting": "Hello, this is a courtesy call from {business} about your account. Is this a good time to talk?",
+     "greeting": "Hello, I am the AI assistant calling for {business} about your account. Is this a good time to talk?",
      "answer": "Thank you. Our accounts team will confirm the details with you during working hours."}
   ],
   "prompts": {

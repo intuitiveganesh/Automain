@@ -9,7 +9,7 @@
   },
   "templates": [
     {"id": "support-agent", "name": "Support agent", "description": "Answer order questions and pass complaints and refunds to staff.",
-     "greeting": "Hello, thank you for calling {business} support. How can I help?",
+     "greeting": "Hello, I am the AI assistant for {business} support. How can I help?",
      "answer": "I will pass this to our support team, who will update you."}
   ],
   "prompts": {

@@ -226,3 +226,8 @@ class CampaignLanguage(Base):
         self.assertEqual([c["language"] for c in self.client.get(self.url).json()["calls"]], ["Hindi"])
         r = self.client.post(self.url + "/campaigns", json=dict(body, name="New"), headers={"Idempotency-Key": "n"})
         self.assertEqual(r.status_code, 422)  # new work uses the current list
+
+    def test_pack_greetings_disclose_the_ai(self):
+        for pack in solutions.catalog()[1].values():
+            for template in pack.templates:
+                self.assertIn("I am the AI assistant", template.greeting, (pack.id, template.id))
