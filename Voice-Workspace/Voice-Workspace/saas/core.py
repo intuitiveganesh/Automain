@@ -97,6 +97,16 @@ def signed_in(db, request):
     return dict(user)
 
 
+def phone(db, space, lead):
+    """The lead's full phone number for a live adapter, or None. Never send this to the web client."""
+    row = db.execute("SELECT phone FROM lead_phones WHERE space=? AND lead=?", (space, lead)).fetchone()
+    return row["phone"] if row else None
+
+
+def masked(number):
+    return number[:3] + "•" * (len(number) - 7) + number[-4:] if number else None
+
+
 def do_not_contact(db, space, lead):
     """The contact asked not to be contacted: no campaign calls and no WhatsApp, whatever their consent says."""
     return db.execute("SELECT 1 FROM do_not_contact WHERE space=? AND lead=?", (space, lead)).fetchone() is not None

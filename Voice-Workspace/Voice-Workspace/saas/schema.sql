@@ -89,6 +89,11 @@ CREATE TABLE IF NOT EXISTS do_not_contact(
  space TEXT, lead TEXT, actor TEXT REFERENCES users, at INTEGER NOT NULL, PRIMARY KEY(space,lead),
  FOREIGN KEY(space,lead) REFERENCES leads(space,id));
 -- End do not contact.
+-- Lead phone numbers, E.164. Shown masked in the app; only live adapters read them in full.
+CREATE TABLE IF NOT EXISTS lead_phones(
+ space TEXT, lead TEXT, phone TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(space,lead),
+ FOREIGN KEY(space,lead) REFERENCES leads(space,id));
+-- End lead phone numbers.
 CREATE INDEX IF NOT EXISTS history ON calls(space,created DESC);
 CREATE INDEX IF NOT EXISTS due_jobs ON jobs(status,due);
 CREATE INDEX IF NOT EXISTS pending ON tasks(space,closed,due);

@@ -9,7 +9,7 @@ import automation
 import billing
 import knowledge
 import solutions
-from core import (PREFIX, Input, Label, Language, Note, Text, audit, do_not_contact, member, now, once,
+from core import (PREFIX, Input, Label, Language, Note, Text, audit, do_not_contact, masked, member, now, once,
                   one, record, require, rows, tx, uid)
 
 router = APIRouter()
@@ -52,6 +52,8 @@ class Lead(Input):
     whatsapp: bool = False
     evidence: Note = ""
     dnc: bool | None = None  # do not contact; omitted leaves it unchanged
+    # E.164, e.g. +919876543210. Omitted leaves it unchanged, "" clears it. Only live adapters read the full number.
+    phone: Annotated[str, StringConstraints(pattern=r"^(\+[1-9][0-9]{7,14})?$")] | None = None
     version: int = 0
 
 
@@ -94,8 +96,10 @@ def snapshot(request: Request, space: str):
             "workspace": ws, "agents": agents, "role": user["role"], "solution": solutions.resolve(db, space),
             "members": rows(db, "SELECT id,name,role FROM team JOIN users ON team.user=users.id WHERE space=?", space),
             "balance": billing.funds(db, space),
-            "leads": rows(db, """SELECT l.*,EXISTS(SELECT 1 FROM do_not_contact d WHERE d.space=l.space AND d.lead=l.id) dnc
-                          FROM leads l WHERE l.space=? ORDER BY l.updated DESC,l.rowid DESC""", space),
+            "leads": [dict(l, phone=masked(l["phone"])) for l in rows(db, """SELECT l.*,p.phone,
+                          EXISTS(SELECT 1 FROM do_not_contact d WHERE d.space=l.space AND d.lead=l.id) dnc
+                          FROM leads l LEFT JOIN lead_phones p ON p.space=l.space AND p.lead=l.id
+                          WHERE l.space=? ORDER BY l.updated DESC,l.rowid DESC""", space)],
             "tasks": rows(db, "SELECT * FROM tasks WHERE space=? ORDER BY closed,due", space),
             "calls": rows(db, """SELECT id,lead,agent,revision,campaign,language,outcome,seconds,created,
                               json_extract(snapshot,'$.name') agent_name FROM calls WHERE space=? ORDER BY rowid DESC""", space),
@@ -160,6 +164,11 @@ def lead(request: Request, space: str, data: Lead, ident: str = ""):
         if changed:
             db.execute("INSERT INTO consent VALUES(?,?,?,?,?,?,?)",
                        (space, ident, data.voice, data.whatsapp, data.evidence, user["id"], now()))
+        if data.phone is not None:
+            db.execute("DELETE FROM lead_phones WHERE space=? AND lead=?", (space, ident))
+            if data.phone:
+                db.execute("INSERT INTO lead_phones VALUES(?,?,?,?)", (space, ident, data.phone, now()))
+            audit(db, space, user["id"], "lead.phone_set" if data.phone else "lead.phone_cleared", ident)
         if data.dnc is not None and data.dnc != do_not_contact(db, space, ident):
             if data.dnc:
                 db.execute("INSERT INTO do_not_contact VALUES(?,?,?,?)", (space, ident, user["id"], now()))

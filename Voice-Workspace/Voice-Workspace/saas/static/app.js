@@ -243,18 +243,23 @@ function leads(){
 }
 function leadRows(){
     return t.leads.filter(l=>(l.name+' '+l.reference).toLowerCase().includes(filter)).map(l=>
-        entry(l.name,l.reference+' · '+(l.note||'No notes'),l.dnc?pill('Do not contact','red'):l.voice?pill('Voice opt-in','green'):pill('Inbound only',''),'lead:'+l.id)
+        entry(l.name,l.reference+(l.phone?' · '+l.phone:'')+' · '+(l.note||'No notes'),l.dnc?pill('Do not contact','red'):l.voice?pill('Voice opt-in','green'):pill('Inbound only',''),'lead:'+l.id)
     ).join('')||empty('No matching contacts. Add a sample lead to get started.');
 }
 function editLead(id){
     const l=by(t.leads,id)||{version:0};
     const history=t.calls.filter(c=>c.lead===id);
     panel(id?'Lead details':'New lead',field('Contact name','name',l.name)+field('Unique contact reference','reference',l.reference)+
+        `<label>Phone · international format, e.g. +91 98765 43210<input name="phone" type="tel" maxlength="20" autocomplete="off" placeholder="${esc(l.phone||'No number saved')}"></label>`+
+        (l.phone?check('Remove the saved number','clearphone',false):'')+
         area('Notes','note',l.note,false)+check('Opted in to outbound calls','voice',l.voice)+check('Opted in to WhatsApp','whatsapp',l.whatsapp)+check('Do not contact · no campaign calls or WhatsApp, whatever the opt-ins say','dnc',l.dnc)+
         area('Opt-in evidence · source and date','evidence','',false)+info('Use fictional contacts. Record evidence when granting or changing consent.')+
         (history.length?`<div class="cut"><h3>Call history</h3>${callRows(history)}</div>`:''),
         'Save lead',async x=>{
-            await api(base()+'/leads'+(id?'/'+id:''),id?'PUT':'POST',{...x,voice:!!x.voice,whatsapp:!!x.whatsapp,dnc:!!x.dnc,version:l.version});
+            const {phone,clearphone,...rest}=x, typed=(phone||'').replace(/[\s-]/g,'');
+            // Leave the number alone unless a new one is typed or removal is ticked.
+            await api(base()+'/leads'+(id?'/'+id:''),id?'PUT':'POST',{...rest,voice:!!x.voice,whatsapp:!!x.whatsapp,dnc:!!x.dnc,version:l.version,
+                ...(typed?{phone:typed}:clearphone?{phone:''}:{})});
             await refresh(3,'Lead saved');
         });
 }
