@@ -296,7 +296,7 @@ class Outbound(Live):
                 post.reset_mock()
                 post.side_effect = failure if isinstance(failure, Exception) else None
                 post.return_value = failure
-                lead = self.lead("L", "lr-%d" % n, phone=NUMBER)
+                lead = self.lead("L", "lr-%d" % n, phone="+9100000200%02d" % n)  # one person each
                 campaign = self.campaign([lead], key="c%d" % n)
                 self.assertEqual(self.start(campaign, "r%d" % n).status_code, 200)
                 self.assertEqual(self.audience(campaign), {lead: "review"})
@@ -387,7 +387,7 @@ class Unreached(Live):
 
     def test_each_reason_marks_the_row_unreached_without_a_call_or_debit(self, post):
         for n, reason in enumerate(("no_answer", "busy", "failed", "cancelled")):
-            lead = self.lead("L", "lf-%d" % n, phone=NUMBER)
+            lead = self.lead("L", "lf-%d" % n, phone="+9100000300%02d" % n)  # one person each
             campaign, intent = self.dial(post, [lead], key=str(n))
             r = self.deliver(self.failed(intent, reason))
             self.assertEqual(r.json(), {"received": "evt_f%d" % self.serial, "intent": intent, "reason": reason})
@@ -520,7 +520,7 @@ class Resolve(Live):
 
     def review(self, post, ref="l-r", key="c"):
         post.side_effect = httpx.ReadTimeout("timeout")
-        lead = self.lead("Review", ref, phone=NUMBER)
+        lead = self.lead("Review", ref, phone="+9100000400%02d" % len(self.query("SELECT 1 FROM leads")))  # one person each
         campaign = self.campaign([lead], key=key)
         self.assertEqual(self.start(campaign, "r" + key).status_code, 200)
         self.assertEqual(self.audience(campaign), {lead: "review"})

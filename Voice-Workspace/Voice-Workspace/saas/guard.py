@@ -23,9 +23,14 @@ NO_PROTECTED = "Add at least one protected staff number in Settings before live 
 OPT_OUT_EVIDENCE = "Asked on a call not to be called again"
 # An attempt is a live dial (any state but excluded) or a practice campaign call. A live call that completed has
 # both a live_audience row and a calls row, so calls with a live_calls row are not counted twice.
-ATTEMPTS_SQL = """SELECT updated at FROM live_audience WHERE space=:space AND lead=:lead
+# The limits belong to the person: attempts on every lead sharing the number count (as in core.DNC_SQL). Rows are
+# written as the batch goes, so a second lead with a number already dialled in this batch waits ('spacing').
+ATTEMPTS_SQL = """WITH people(lead) AS (SELECT :lead UNION SELECT o.lead FROM lead_phones p JOIN lead_phones o
+                    ON o.space=p.space AND o.phone=p.phone WHERE p.space=:space AND p.lead=:lead)
+                  SELECT updated at FROM live_audience WHERE space=:space AND lead IN people
                     AND state IN ('dialing','done','unreached','review')
-                  UNION ALL SELECT c.created FROM calls c WHERE c.space=:space AND c.lead=:lead AND c.campaign IS NOT NULL
+                  UNION ALL SELECT c.created FROM calls c WHERE c.space=:space AND c.lead IN people
+                    AND c.campaign IS NOT NULL
                     AND NOT EXISTS(SELECT 1 FROM live_calls l WHERE l.space=c.space AND l.call_id=c.id)"""
 Phone = Annotated[str, StringConstraints(pattern=r"^\+[1-9][0-9]{7,14}$")]
 

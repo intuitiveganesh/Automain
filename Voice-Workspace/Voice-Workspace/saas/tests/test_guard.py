@@ -187,6 +187,25 @@ class Attempts(Rules):
                        (self.space, campaign, lead, core.uid(), call["created"]))
             self.assertEqual(len(db.execute(guard.ATTEMPTS_SQL, {"space": self.space, "lead": lead}).fetchall()), 1)
 
+    def test_limits_follow_the_number_across_leads(self):
+        first = self.lead("+910000012345")
+        for day in (1, 2, 3):
+            self.attempt(first, T - day * 86400)
+        second, no_phone = self.lead("+910000012345"), self.lead()
+        self.assertEqual(self.reason(second), "attempts")  # a new lead for the same person is not a fourth try
+        self.assertIsNone(self.reason(no_phone))  # no number: its own attempts only
+        with core.tx() as db:
+            db.execute("DELETE FROM live_audience WHERE rowid>(SELECT min(rowid) FROM live_audience)")
+            db.execute("UPDATE live_audience SET updated=?", (T - 3600,))  # one attempt, an hour ago
+        self.assertEqual(self.reason(second), "spacing")
+
+    def test_two_leads_with_one_number_get_one_call_per_run(self):
+        a, b = self.lead("+910000077777"), self.lead("+910000077777")
+        campaign = self.campaign([a, b], "c")
+        self.assertEqual(self.go(campaign, "r")["spacing"], 1)
+        self.assertEqual(sorted(self.audience(campaign).values()), ["done", "queued"])
+        self.assertEqual(len(self.query("SELECT * FROM calls")), 1)
+
 
 class Outcomes(Rules):
     def test_opt_out_voice_and_all(self):
@@ -286,6 +305,19 @@ class Outcomes(Rules):
         body["outcomes"] = solution["outcomes"]
         self.assertEqual(self.client.put(self.url + "/solution", json=body).status_code, 200)
 
+    def test_a_catalog_saved_with_twenty_outcomes_can_still_be_saved(self):
+        own = {o: {"next": "", "due": 0, "priority": False} for o in ("Callback", "Booked", "Answered", "Escalated")}
+        own |= {"Own %d" % i: {"next": "", "due": 0, "priority": False} for i in range(16)}
+        with core.tx() as db:
+            db.execute("INSERT OR REPLACE INTO solutions VALUES(?,?,?,1)",
+                       (self.space, "default", json.dumps({"languages": ["English"], "outcomes": own})))
+        solution = self.client.get(self.url).json()["solution"]
+        self.assertEqual(len(solution["outcomes"]), 23)
+        body = {"languages": ["English"], "outcomes": solution["outcomes"], "version": 1}
+        self.assertEqual(self.client.put(self.url + "/solution", json=body).status_code, 200)
+        body = {"languages": ["English"], "version": 2, "outcomes": solution["outcomes"] | {"One more": own["Booked"]}}
+        self.assertEqual(self.client.put(self.url + "/solution", json=body).status_code, 422)
+
 
 @patch("live.httpx.post")
 class LiveRules(Live):
@@ -330,3 +362,11 @@ class LiveRules(Live):
             self.assertIsNone(live.stop_reason(db, self.space, campaign, item))
             db.execute("INSERT INTO protected_numbers VALUES(?,?,?,'',?)", (self.space, core.uid(), NUMBER, core.now()))
             self.assertEqual(live.stop_reason(db, self.space, campaign, item), "protected")
+
+    def test_one_live_dial_per_number_per_batch(self, post):
+        post.return_value = reply(ACCEPTED)
+        twin = self.lead("Twin", "l-2", phone=NUMBER)
+        campaign = self.campaign([self.lead_id, twin])
+        self.assertEqual(self.start(campaign).json()["spacing"], 1)
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(sorted(self.audience(campaign).values()), ["dialing", "queued"])

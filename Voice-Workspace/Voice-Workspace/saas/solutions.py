@@ -276,7 +276,8 @@ class OutcomeEdit(Input):
 
 class SolutionEdit(Input):
     languages: list[Label] = Field(min_length=1, max_length=20)
-    outcomes: dict[Label, OutcomeEdit] = Field(min_length=1, max_length=20)
+    # 20 of the workspace's own plus the compliance outcomes, which catalogs saved before them gain on load.
+    outcomes: dict[Label, OutcomeEdit] = Field(min_length=1, max_length=20 + len(COMPLIANCE))
     version: int = Field(ge=0)
 
 
