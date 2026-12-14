@@ -51,7 +51,7 @@ class Hardening(Base):
         return security.totp(self.secret, self.clock // 30 + offset)
 
     def enroll(self):
-        setup = self.client.post("/api/mfa/setup").json()
+        setup = self.client.post("/api/mfa/setup", json={"password": self.password}).json()
         self.assertTrue(setup["uri"].startswith("otpauth://totp/Your%20Brand%3Aowner%40example.test?secret="))
         self.secret = base64.b32decode(setup["secret"])
         res = self.client.post("/api/mfa/confirm", json={"code": self.code()})
@@ -61,7 +61,7 @@ class Hardening(Base):
 
 class TwoFactor(Hardening):
     def test_enrollment_needs_confirmation(self):
-        setup = self.client.post("/api/mfa/setup").json()
+        setup = self.client.post("/api/mfa/setup", json={"password": self.password}).json()
         self.secret = base64.b32decode(setup["secret"])
         self.assertFalse(self.client.get("/api/me").json()["mfa"])
         self.assertEqual(self.login().get("/api/me").status_code, 200)  # not active until confirmed
@@ -70,7 +70,7 @@ class TwoFactor(Hardening):
         codes = self.client.post("/api/mfa/confirm", json={"code": self.code()}).json()["codes"]
         self.assertEqual(len(set(codes)), 10)
         self.assertTrue(self.client.get("/api/me").json()["mfa"])
-        self.assertEqual(self.client.post("/api/mfa/setup").status_code, 409)
+        self.assertEqual(self.client.post("/api/mfa/setup", json={"password": self.password}).status_code, 409)
         with core.tx(False) as db:  # recovery codes are stored hashed only
             stored = [r["digest"] for r in db.execute("SELECT digest FROM recovery_codes")]
         self.assertEqual(len(stored), 10)
@@ -197,7 +197,10 @@ class PasswordReset(Hardening):
         self.assertEqual(len(self.sent), 1)
         email, link = self.sent[0]
         self.assertEqual(email, "owner@example.test")
-        self.assertTrue(link.startswith("http://testserver/?reset="))
+        self.assertTrue(link.startswith("/?reset="))  # no VOICE_ORIGIN: a path only, never from the Host header
+        self.client_for().post("/api/password/forgot", json={"email": "owner@example.test"}, headers={"host": "evil.test"})
+        self.assertNotIn("evil.test", self.sent[-1][1])
+        self.sent.pop()
         with patch.dict(os.environ, {"VOICE_ORIGIN": "https://pilot.example.test"}):
             self.client_for().post("/api/password/forgot", json={"email": "owner@example.test"},
                                    headers={"origin": "https://pilot.example.test"})
@@ -386,3 +389,54 @@ class SignedPathsBypassBrowserLimits(Base):
         self.assertNotEqual(r.status_code, 413)
         statuses = {self.client.post("/api/control-plane/events", content=b"{}").status_code for _ in range(130)}
         self.assertNotIn(429, statuses)
+
+
+class CodeBudget(Hardening):
+    def wrong(self):
+        return str((int(self.code()) + 1) % 1000000).zfill(6)
+
+    def pending_login(self):
+        client = self.client_for()
+        self.assertEqual(client.post("/api/login", json=self.credentials).json(), {"mfa": True})
+        return client
+
+    def test_five_wrong_codes_end_the_sign_in(self):
+        self.enroll()
+        client = self.pending_login()
+        for _ in range(4):
+            self.assertEqual(client.post("/api/login/mfa", json={"code": self.wrong()}).json()["detail"], "Invalid code")
+        last = client.post("/api/login/mfa", json={"code": self.wrong()})
+        self.assertEqual((last.status_code, last.json()["detail"]), (401, "Too many wrong codes. Enter your password again."))
+        # The right code no longer works on this sign-in; a fresh password sign-in does.
+        self.assertEqual(client.post("/api/login/mfa", json={"code": self.code()}).status_code, 401)
+        self.assertEqual(self.pending_login().post("/api/login/mfa", json={"code": self.code(1)}).status_code, 200)
+
+    def test_daily_cap_across_sign_ins(self):
+        self.enroll()
+        for _ in range(6):  # 6 sign-ins x 5 wrong codes = 30
+            client = self.pending_login()
+            for _ in range(5):
+                client.post("/api/login/mfa", json={"code": self.wrong()})
+                limits.hits.clear()
+            with core.tx() as db:
+                db.execute("DELETE FROM attempts WHERE bucket!=?", (core.digest("mfa-fail:" + self.owner_id()),))
+        r = self.pending_login().post("/api/login/mfa", json={"code": self.code(1)})
+        self.assertEqual(r.status_code, 429)  # even the right code waits until tomorrow
+
+    def test_setup_needs_the_current_password(self):
+        r = self.client.post("/api/mfa/setup", json={"password": "wrong-password-123"})
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(self.client.post("/api/mfa/setup").status_code, 422)
+
+    def owner_id(self):
+        return self.client.get("/api/me").json()["id"]
+
+
+class WebhookLookalikes(Base):
+    def test_paths_ending_in_webhook_still_get_browser_limits(self):
+        big = b"{" + b" " * 300_000 + b"}"
+        r = self.client.put(self.url + "/leads/webhook", content=big, headers={"Content-Type": "application/json"})
+        self.assertEqual(r.status_code, 413)  # only the app's exact signed paths are exempt
+        anon = self.client_for()
+        statuses = {anon.put("/api/operator/webhook", json={}).status_code for _ in range(130)}
+        self.assertIn(429, statuses)

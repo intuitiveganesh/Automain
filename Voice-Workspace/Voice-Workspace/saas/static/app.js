@@ -122,8 +122,12 @@ function resetForm(token){
         login(); notify('Password changed. Sign in with your new password.');
     });
 }
-async function mfaOn(){
-    const s=await api('/api/mfa/setup','POST');
+function mfaOn(){
+    panel('Turn on two-factor sign-in',info('Confirm your password to start. This stops anyone using a signed-in device from locking you out.','blue')+
+        '<label>Current password<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="current-password"></label>',
+        'Continue',async x=>mfaSetup(await api('/api/mfa/setup','POST',{password:x.password})));
+}
+function mfaSetup(s){
     panel('Turn on two-factor sign-in',info('Add this account to an authenticator app: type the setup key, or paste the setup link. They are shown only now.','blue')+
         `<label>Setup key<input readonly value="${esc(s.secret.match(/.{1,4}/g).join(' '))}"></label><label>Setup link<input readonly value="${esc(s.uri)}"></label>`+
         '<label>6-digit code from the app<input name="code" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label>',

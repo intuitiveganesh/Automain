@@ -92,7 +92,7 @@ def pending(db, response, user):
     """The password was right and two-factor is on: a five-minute token for /api/login/mfa, not a session."""
     token = secrets.token_urlsafe(32)
     db.execute("DELETE FROM mfa_pending WHERE expires<=?", (now(),))
-    db.execute("INSERT INTO mfa_pending VALUES(?,?,?)", (digest(token), user, now()+300))
+    db.execute("INSERT INTO mfa_pending(digest,user,expires) VALUES(?,?,?)", (digest(token), user, now()+300))
     cookie(response, PENDING, token, 300)
     return {"mfa": True}
 

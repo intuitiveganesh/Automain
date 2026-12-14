@@ -12,7 +12,8 @@ from email.message import EmailMessage
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, BackgroundTasks, Request, Response
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import Field, StringConstraints
 
 from core import COOKIE, Input, digest, now, require, rows, signed_in, tx, uid
@@ -41,6 +42,36 @@ class Reset(Input):
 class Change(Input):
     current: Password
     password: Password
+
+
+class Confirm(Input):
+    password: Password
+
+
+# A wrong code ends the sign-in after 5 tries, and an account gets at most 30 wrong codes a day. At those rates a
+# 6-digit code is not guessable: the shared 25-per-5-minutes throttle alone allowed about 2% a day.
+PENDING_TRIES, DAILY_TRIES = 5, 30
+
+
+def failures(db, user):
+    row = db.execute("SELECT tries FROM attempts WHERE bucket=? AND expires>?", (digest("mfa-fail:" + user), now())).fetchone()
+    return row["tries"] if row else 0
+
+
+def code_allowed(db, user):
+    require(failures(db, user) < DAILY_TRIES, "Too many wrong codes today. Try again tomorrow.", 429)
+
+
+def count_failure(db, user):
+    """Record a wrong code in the caller's transaction. Callers commit before refusing, so it is never rolled back."""
+    db.execute("""INSERT INTO attempts VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET tries=tries+1""",
+               (digest("mfa-fail:" + user), now() + 86400))
+
+
+def password_ok(db, user, password):
+    stored = db.execute("SELECT password FROM users WHERE id=?", (user,)).fetchone()["password"]
+    salt, expected = stored.split(":")
+    return hmac.compare_digest(password_hash(password, salt), expected)
 
 
 def totp(secret, step, digits=6):
@@ -88,17 +119,34 @@ def login_mfa(request: Request, response: Response, data: Code):
         row = db.execute("SELECT user FROM mfa_pending WHERE digest=? AND expires>?", (token, now())).fetchone()
     throttle(request, *(["mfa:" + row["user"]] if row else []))
     require(row, "Sign-in expired. Enter your password again.", 401)
+    user = row["user"]
     with tx() as db:
-        require(verify(db, row["user"], data.code), "Invalid code", 401)
-        require(db.execute("DELETE FROM mfa_pending WHERE digest=?", (token,)).rowcount, "Sign-in expired. Enter your password again.", 401)
-        response.delete_cookie(PENDING)
-        return session(db, response, row["user"], request)
+        code_allowed(db, user)
+        if verify(db, user, data.code):
+            require(db.execute("DELETE FROM mfa_pending WHERE digest=?", (token,)).rowcount,
+                    "Sign-in expired. Enter your password again.", 401)
+            response.delete_cookie(PENDING)
+            return session(db, response, user, request)
+        count_failure(db, user)
+        db.execute("UPDATE mfa_pending SET failures=failures+1 WHERE digest=?", (token,))
+        ended = db.execute("DELETE FROM mfa_pending WHERE digest=? AND failures>=?", (token, PENDING_TRIES)).rowcount
+    # Committed above, so the failure counts stand.
+    if ended:
+        reply = JSONResponse({"detail": "Too many wrong codes. Enter your password again."}, 401)
+        reply.delete_cookie(PENDING)
+        return reply
+    raise HTTPException(401, "Invalid code")
 
 
 @router.post("/api/mfa/setup")
-def mfa_setup(request: Request):
+def mfa_setup(request: Request, data: Confirm):
+    """Needs the current password, so a stolen session cannot enrol its own authenticator and lock the owner out."""
+    with tx(False) as db:
+        uid_ = signed_in(db, request)["id"]
+    throttle(request, "password:" + uid_)
     with tx() as db:
         user = signed_in(db, request)
+        require(password_ok(db, user["id"], data.password), "Current password is incorrect", 403)
         require(not db.execute("SELECT 1 FROM mfa WHERE user=? AND active=1", (user["id"],)).fetchone(),
                 "Two-factor sign-in is already on", 409)
         secret = base64.b32encode(secrets.token_bytes(20)).decode()
@@ -118,7 +166,14 @@ def mfa_confirm(request: Request, data: Code):
         signed_in(db, request)
         require(db.execute("SELECT 1 FROM mfa WHERE user=? AND active=0", (user,)).fetchone(),
                 "Start two-factor setup first", 409)
-        require(verify(db, user, data.code, recovery_ok=False), "Invalid code. Check the time on your phone.", 422)
+        code_allowed(db, user)
+        ok = verify(db, user, data.code, recovery_ok=False)
+        if not ok:
+            count_failure(db, user)
+    if not ok:
+        raise HTTPException(422, "Invalid code. Check the time on your phone.")
+    with tx() as db:
+        signed_in(db, request)
         db.execute("UPDATE mfa SET active=1 WHERE user=?", (user,))
         db.execute("DELETE FROM recovery_codes WHERE user=?", (user,))
         codes = []
@@ -139,7 +194,14 @@ def mfa_disable(request: Request, data: Code):
         signed_in(db, request)
         require(db.execute("SELECT 1 FROM mfa WHERE user=? AND active=1", (user,)).fetchone(),
                 "Two-factor sign-in is off", 409)
-        require(verify(db, user, data.code), "Invalid code", 422)
+        code_allowed(db, user)
+        ok = verify(db, user, data.code)
+        if not ok:
+            count_failure(db, user)
+    if not ok:
+        raise HTTPException(422, "Invalid code")
+    with tx() as db:
+        signed_in(db, request)
         db.execute("DELETE FROM mfa WHERE user=?", (user,))
         db.execute("DELETE FROM recovery_codes WHERE user=?", (user,))
         revoke(db, user, current(request))
@@ -220,7 +282,7 @@ def forgot(request: Request, background: BackgroundTasks, data: Forgot):
             token = secrets.token_urlsafe(32)
             db.execute("DELETE FROM password_resets WHERE user=? OR expires<=?", (row["id"], now()))
             db.execute("INSERT INTO password_resets VALUES(?,?,?)", (digest(token), row["id"], now()+1800))
-            origin = os.getenv("VOICE_ORIGIN") or str(request.base_url).rstrip("/")
+            origin = os.getenv("VOICE_ORIGIN", "")  # never the Host header, which a client controls
             # Sent after the response so known and unknown addresses answer alike.
             background.add_task(sender, email, origin + "/?reset=" + token)
     return {"detail": "If that email has an account, a reset link is on its way. It works once, for 30 minutes.",

@@ -196,6 +196,7 @@ try {
     await click('go:7');
     assert(el('workspace').innerHTML.includes('Two-factor off') && el('workspace').innerHTML.includes('Turn on two-factor sign-in to protect it'));
     await click('mfaOn');
+    await send({password});
     const key=b32(el('box').innerHTML.match(/Setup key<input readonly value="([A-Z2-7 ]+)"/)[1].replaceAll(' ',''));
     const step=Math.floor(Date.now()/30000);
     await send({code:totp(key,step)});
