@@ -23,7 +23,7 @@ For a non-interactive first run inject `VOICE_SETUP_CODE` from the operator's se
 ## Try it in ten minutes
 
 1. Create a business and choose Admissions for a 250-minute trial. Open AI agents, configure the greeting and the approved FAQ response, then save. Future edits increment the agent version. Completed calls preserve their original answers.
-2. Add a fictional lead with a unique reference. Select voice and WhatsApp independently. Record the source and date for any granted opt-in.
+2. Add a fictional lead with a unique reference. Select voice and WhatsApp independently. Record the source and date for any granted opt-in. Setting or changing the phone number of a lead with an opt-in also needs evidence and adds a consent record; clearing it does not.
 3. Choose Calls → Test call → Marathi → Callback. The simulated 91-second call creates an open task and deducts exactly 91 seconds. Open the call, change the assigned team member or next step and mark the task complete. A booked outcome is an example and does not hold a calendar slot.
 4. Queue a campaign draft with selected eligible leads. Run up to ten scripted calls per batch. A changed opt-in excludes the contact at run time. An insufficient balance rolls the entire batch back. Each simulated campaign call uses 91 seconds and creates a callback.
 5. Open Automations. Simulate a failed action and retry it. Inspect the call and the updated status. Disabling a rule or withdrawing WhatsApp consent suppresses the corresponding pending delivery.

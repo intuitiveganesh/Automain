@@ -302,7 +302,7 @@ function editLead(id){
         `<label>Phone · international format, e.g. +91 98765 43210<input name="phone" type="tel" maxlength="20" autocomplete="off" placeholder="${esc(l.phone||'No number saved')}"></label>`+
         (l.phone?check('Remove the saved number','clearphone',false):'')+
         area('Notes','note',l.note,false)+check('Opted in to outbound calls','voice',l.voice)+check('Opted in to WhatsApp','whatsapp',l.whatsapp)+check('Do not contact · no campaign calls or WhatsApp, whatever the opt-ins say','dnc',l.dnc)+
-        area('Opt-in evidence · source and date','evidence','',false)+info('Use fictional contacts. Record evidence when granting or changing consent.')+
+        area('Opt-in evidence · source and date','evidence','',false)+info('Use fictional contacts. Record evidence when granting or changing consent, or when changing the number of an opted-in contact.')+
         (history.length?`<div class="cut"><h3>Call history</h3>${callRows(history)}</div>`:''),
         'Save lead',async x=>{
             const {phone,clearphone,...rest}=x, typed=(phone||'').replace(/[\s-]/g,'');

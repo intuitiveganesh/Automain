@@ -12,7 +12,7 @@ import knowledge
 import live
 import solutions
 from core import (PREFIX, Input, Label, Language, Note, Text, audit, do_not_contact, masked, member, now, once,
-                  one, record, require, rows, tx, uid)
+                  one, phone, record, require, rows, tx, uid)
 
 router = APIRouter()
 DURATION = 91
@@ -167,7 +167,9 @@ def lead(request: Request, space: str, data: Lead, ident: str = ""):
     with tx() as db:
         user = member(db, request, space)
         previous = record(db, "leads", space, ident) if ident else {}
-        changed = any(previous.get(k) != getattr(data, k) for k in ("voice", "whatsapp", "reference"))
+        # A new number under an opt-in is a new consent: the opt-in was given for the old number.
+        renumbered = bool(data.phone) and data.phone != phone(db, space, ident) and (data.voice or data.whatsapp)
+        changed = renumbered or any(previous.get(k) != getattr(data, k) for k in ("voice", "whatsapp", "reference"))
         if changed and (data.voice or data.whatsapp):
             require(data.evidence.strip(), "Record the opt-in source and date", 422)
         values = (data.name, data.reference, data.voice, data.whatsapp, data.note, now())

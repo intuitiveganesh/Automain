@@ -46,3 +46,29 @@ class Phone(Base):
         other = self.create("Other")
         with core.tx(False) as db:
             self.assertIsNone(core.phone(db, other, self.lead_id))
+
+    def consents(self):
+        with core.tx(False) as db:
+            return core.rows(db, "SELECT voice,whatsapp,evidence FROM consent WHERE lead=? ORDER BY rowid", self.lead_id)
+
+    def test_new_number_under_opt_in_needs_evidence_and_records_consent(self):
+        self.assertEqual(len(self.consents()), 1)  # the lead's creation
+        r = self.put(1, phone="+910000099999", evidence="")
+        self.assertEqual((r.status_code, r.json()["detail"]), (422, "Record the opt-in source and date"))
+        self.assertEqual(self.stored(), NUMBER)  # nothing changed
+        self.assertEqual(self.put(1, phone="+910000099999", evidence="Confirmed new number by phone, 14 Dec").status_code, 200)
+        self.assertEqual(self.stored(), "+910000099999")
+        self.assertEqual(self.consents()[-1], {"voice": 1, "whatsapp": 1, "evidence": "Confirmed new number by phone, 14 Dec"})
+        # The same number again, clearing it, or a new number with no opt-in on need no evidence and add no consent row.
+        self.assertEqual(self.put(2, phone="+910000099999", evidence="").status_code, 200)
+        self.assertEqual(self.put(3, phone="", evidence="").status_code, 200)
+        self.assertEqual(len(self.consents()), 2)
+        self.assertEqual(self.put(4, voice=False, whatsapp=False, evidence="Withdrawn").status_code, 200)
+        self.assertEqual(self.put(5, voice=False, whatsapp=False, phone="+910000088888", evidence="").status_code, 200)
+        self.assertEqual(len(self.consents()), 3)  # only the withdrawal
+        # Setting a first number on an opted-in lead needs evidence too.
+        self.assertEqual(self.put(6, phone="", evidence="Opted in again, no number yet").status_code, 200)
+        self.assertEqual(self.put(7, phone=NUMBER, evidence="").status_code, 422)
+        staff, _ = self.staff()
+        self.assertEqual(self.put(7, client=staff, phone=NUMBER, evidence="Form signed for this number").status_code, 200)
+        self.assertEqual(len(self.consents()), 5)
