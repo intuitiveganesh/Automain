@@ -181,7 +181,8 @@ class Engine:
                 result = agent.converse(profile, row["language"], channel, self.speech, self.brains[profile["model"]],
                                         lambda: ident in self.ended, clock=self.clock,
                                         max_seconds=self.settings.max_seconds, silence=self.settings.silence_seconds,
-                                        brain_answers=self.settings.brain_answers)
+                                        brain_answers=self.settings.brain_answers,
+                                        detect=row["direction"] == "inbound")
             finally:
                 channel.close()
         except Exception as error:  # media never connected
@@ -199,11 +200,13 @@ class Engine:
     def finish(self, ident, result):
         row, end = self.store.call(ident), self.clock()
         seconds = max(1, min(86400, math.ceil(end - row["answered"])))
+        language = result.language or row["language"]  # detected or changed during the call
+        reason = "; ".join(filter(None, [result.reason, *result.notes])) or None
         data = {"call_id": ident, "tenant": row["tenant"], "direction": row["direction"], "number": row["number"],
-                "language": row["language"], "outcome": result.outcome, "transcript": fit(result.transcript),
+                "language": language, "outcome": result.outcome, "transcript": fit(result.transcript),
                 "seconds": seconds, "started_at": int(row["answered"]), "intent_id": row["intent"]}
         self.close(ident, ["live"], "completed", "call.completed", data,
-                   outcome=result.outcome, reason=result.reason, ended=end, seconds=seconds)
+                   outcome=result.outcome, reason=reason, ended=end, seconds=seconds, language=language)
         self.ended.discard(ident)
 
     def fail(self, ident, reason):

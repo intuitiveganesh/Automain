@@ -34,6 +34,9 @@ class Media(Protocol):
 
 
 class Speech(Protocol):
+    """An adapter with language identification also has `detect_language(audio) -> (text, language)`: the turn's
+    text and its name in config.LANGUAGES, or None. Optional: without it the engine checks the text (language.py)."""
+
     def transcribe(self, audio: bytes, language: str) -> str: ...
 
     def speak(self, text: str, language: str) -> bytes: ...

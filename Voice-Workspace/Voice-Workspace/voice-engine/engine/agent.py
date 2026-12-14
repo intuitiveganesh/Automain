@@ -11,7 +11,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from . import knowledge
+from . import knowledge, language as languages
 
 # What the agent says when it hands the caller to a person: identical to the app's business.HANDOFF.
 HANDOFF = {"English": "A member of our team will call you back soon.",
@@ -44,6 +44,8 @@ class Result:
     transcript: list = field(default_factory=list)
     outcome: str = "Escalated"
     reason: str | None = None  # why it was escalated; engine-side only, never caller words
+    language: str | None = None  # the language the call ended in (detected, or the intent's)
+    notes: list = field(default_factory=list)  # language notes for the call's reason; fixed text only
     ended: str = ""  # goodbye, escalated, silence, max_duration, hangup or error
 
 
@@ -92,15 +94,18 @@ def said(text, phrases):
 
 
 def converse(profile, language, channel, speech, brain, ended, clock=time.monotonic, max_seconds=600, silence=10,
-             brain_answers=False):
+             brain_answers=False, detect=False):
     """Run the call until goodbye, escalation, silence, hang-up or max duration. Never raises: a failure ends the
     call as Escalated and keeps the transcript so far. Without `brain_answers` an unmatched question gets the
-    fallback answer and the Brain only suggests the outcome."""
-    result, turns, start = Result(), [], clock()
+    fallback answer and the Brain only suggests the outcome. `detect` (inbound) takes the language from the
+    caller's first turn; any call may change language once (language.py)."""
+    result, turns, start = Result(language=language), [], clock()
+    tracker = languages.Tracker(profile["languages"], language, detect)
+    result.notes = tracker.notes
 
-    def say(text):
+    def say(text, spoken=None):
         result.transcript.append({"speaker": "agent", "text": text})
-        channel.play(speech.speak(text, language))
+        channel.play(speech.speak(text, spoken or language))
 
     def escalate(reason):
         say(HANDOFF.get(language, HANDOFF["English"]))
@@ -108,7 +113,8 @@ def converse(profile, language, channel, speech, brain, ended, clock=time.monoto
         return result
 
     try:
-        say(profile["greeting"])
+        for line, spoken in languages.opening(profile, language, detect):
+            say(line, spoken)
         while True:
             left = max_seconds - (clock() - start)
             if ended():
@@ -121,10 +127,12 @@ def converse(profile, language, channel, speech, brain, ended, clock=time.monoto
             if audio is None:
                 result.ended = "hangup" if ended() else "silence"
                 break
-            text = speech.transcribe(audio, language).strip()
+            text, heard = languages.transcribe(speech, audio, language)
+            text = text.strip()
             if not text:
                 continue
             result.transcript.append({"speaker": "caller", "text": text})
+            language = result.language = tracker.hear(text, heard)  # say() and escalate() speak it from here on
             bye = said(text, GOODBYE.get(language, GOODBYE["English"]))
             entry = knowledge.match(profile, text)
             # A goodbye is not an unanswered question: {} keeps on_unanswered quiet, keywords still escalate.

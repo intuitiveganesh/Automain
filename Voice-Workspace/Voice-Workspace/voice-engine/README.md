@@ -11,7 +11,7 @@ Python 3.12, from this folder:
 ```bash
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
-.venv/bin/python -m unittest            # 46 tests (42 engine + 4 with the app in-process), no network
+.venv/bin/python -m unittest            # 65 tests (60 engine + 5 with the app in-process), no network
 VOICE_ENGINE_APP_SOURCE=<path to an app saas/ folder> .venv/bin/python -m unittest tests.test_with_app  # another app copy
 VOICE_ENGINE_MODE=fake VOICE_ENGINE_TENANT=sandbox VOICE_ENGINE_SECRET=<same as the app's VOICE_CP_SECRET> \
 VOICE_ENGINE_APP_URL=http://127.0.0.1:8133 VOICE_ENGINE_PROFILES=profiles.example.json \
@@ -72,19 +72,30 @@ Secrets only from the environment. Logs carry call and event ids, states and HTT
 
 ### Profiles
 
-The intent names a `profile` (the app's `VOICE_CP_PROFILE`, default `assistant@draft`). The profiles file maps each name to the app's saved agent config (`name`, `provider`, `model` `Gemini` or `OpenAI`, `active`, `greeting`, `answer`, `knowledge`, `escalation`) plus the workspace's `languages` and `outcomes` names; `outcomes` must include `Escalated` and every language must be English, Hindi or Marathi. See [profiles.example.json](profiles.example.json) (fictional). The engine refuses to start on an invalid file. **Today the file is copied by hand from the app**: edits in the app do not reach the engine until it is updated and the engine restarted.
+The intent names a `profile` (the app's `VOICE_CP_PROFILE`, default `assistant@draft`). The profiles file maps each name to the app's saved agent config (`name`, `provider`, `model` `Gemini` or `OpenAI`, `active`, `greeting`, `answer`, `knowledge`, `escalation`) plus the workspace's `languages` and `outcomes` names; `outcomes` must include `Escalated` and every language must be English, Hindi or Marathi. Optional, engine only: `greetings`, one greeting per language of the profile (at most 300 characters each), used to open calls in that language and, on inbound calls, to greet in the profile's first two languages (below). The app has no such field yet. See [profiles.example.json](profiles.example.json) (fictional). The engine refuses to start on an invalid file. **Today the file is copied by hand from the app**: edits in the app do not reach the engine until it is updated and the engine restarted.
 
 ## The conversation and which parts are AI
 
-`engine/agent.py`, per answered call, in the intent's language:
+`engine/agent.py`, per answered call, in the call's language (next section):
 
-1. Say the profile's greeting. Then each caller turn is heard (Sarvam speech-to-text) and handled in this order:
+1. Say the profile's greeting for that language (`greetings`, else `greeting`); an inbound call says the greetings of the profile's first two languages, each in its own voice. Then each caller turn is heard (Sarvam speech-to-text), its language checked, and handled in this order:
 2. **Escalation rules (deterministic).** An escalation keyword, or no matching answer when "escalate when unanswered" is on, says the app's own handoff line and ends the call as `Escalated`.
 3. **Goodbye (deterministic).** A goodbye word ends the call with a farewell. Word lists: English `bye`, `goodbye`; Hindi `अलविदा`, `बाय`; Marathi `बाय`, `निरोप` (to confirm).
 4. **Approved answers (deterministic).** The answer whose keywords the caller uses most is said word for word. Matching is `engine/knowledge.py`, a byte-for-byte copy of `saas/knowledge.py` (a test fails if they drift), so it behaves exactly like the app's practice calls, including Devanagari suffixes (फीस matches फीसबद्दल).
 5. **Unmatched questions.** By default (`VOICE_ENGINE_BRAIN=off`) the agent says the profile's fallback answer and keeps listening. **With `VOICE_ENGINE_BRAIN=answers` the Brain (AI)** answers instead, inside a system prompt built from the agent: the approved answers, the fallback answer, "never invent fees, prices, dates, times, names, offers or policies", "write every number in digits", and "reply HANDOFF when unsure". `HANDOFF`, an error or a timeout escalates. The reply is replaced by the fallback answer when it is empty, over 400 characters, or has any digit, number word (English, Hindi or Marathi, such as fifty, पचास, पन्नास, thousand, हज़ार, lakh), currency or percentage word or symbol (rupees, Rs, ₹, percent, %, टक्के, discount) that the approved text does not have. This is strict on purpose: a common Hindi word such as एक ("one", also "a") is enough to fall back.
 6. The call also ends on silence (`VOICE_ENGINE_SILENCE_SECONDS`), the caller hanging up, or `VOICE_ENGINE_MAX_SECONDS`. A speech or media failure ends it as `Escalated`, keeping the transcript so far.
 7. **Outcome (AI suggests, code decides).** An escalated call is `Escalated`. Otherwise the Brain suggests one outcome name; it is kept only if it is exactly one of the workspace's names, else `Escalated`.
+
+### Which language a call runs in
+
+`engine/language.py`, deterministic: no AI call decides it.
+
+- **Inbound calls** start in the inbound profile's first language, greet (above), and take their language from the caller's **first turn**. If that turn is unsure, the call keeps the first language and the call's `reason` in the engine says why, for example `Language unsure (too short); kept English` (fixed text, never the caller's words).
+- **Outbound calls** keep the intent's language. They are not detected from the first turn.
+- **One change, either direction.** Any call changes language at most once, and only after **two caller turns in a row** clearly in the same other language of the profile; an unsure turn breaks the row, and it never changes back. The reason records `Language changed from English to Hindi`.
+- From then on the handoff and farewell lines, the goodbye words, the Brain's "reply in" language (if on) and the speech voice follow the call's language, and `call.completed` carries it as `language`. Approved answers have one text each in the app, so they are said word for word, in the call's voice.
+- **A turn's language**: the speech adapter's language identification when it has one (`detect_language`; the Sarvam adapter asks its speech-to-text with `language_code=unknown` on every turn, unverified) and it names a language of the profile and the turn has at least two words; otherwise the check below. Only the profile's languages are ever picked.
+- **The check** (word lists in `engine/language.py`, to confirm with a Hindi and a Marathi speaker): fewer than two words in Latin or Devanagari script is *too short*; both scripts with the smaller one over a third of the words is *mixed*. Devanagari: Marathi marker words (आहे, नाही, मला, मी, तुम्ही, काय, किती, सांगा, पाहिजे, आणि, बद्दल, …) against Hindi ones (है, नहीं, मुझे, मैं, आप, क्या, कितनी, चाहिए, बताइए, और, में, …); one side only decides, both or neither is unsure, except that Devanagari with no marker words is the profile's only Devanagari language if it has just one. Words both languages use (का, की, तो, हो, जी) are left out. Latin: two or more Hinglish words (hai, nahi, kya, mujhe, aap, kitni, chahiye, batao, …) make it Hindi, one is *mixed*, none is English. Romanised Marathi (mala, ahe) is read as English for now.
 
 The AI parts are therefore the free-form answers in step 5 (only with `VOICE_ENGINE_BRAIN=answers`) and the outcome suggestion in step 7, which is on in both settings. Approved answers and escalation rules always win.
 
@@ -121,7 +132,7 @@ Its own SQLite file (`VOICE_ENGINE_DB`). `calls`: id, tenant, idempotency key an
 
 ## Unverified
 
-Everything in `engine/real.py`: Plivo Call create/delete fields, the number format without `+`, `time_limit`, `CallStatus` values, cancelling a ringing call with `Request/{request_uuid}`, and signature V3 (rebuilt from memory of plivo-python's `validate_v3_signature`: URL, then each POST parameter as key then value sorted by key, then `.` and the nonce); LiveKit's Twirp `CreateRoom`, the JWT grant names, SIP trunk and dispatch rule behaviour, and the Python SDK calls (`Room`, `AudioStream`, `AudioSource`, `capture_frame`, `wait_for_playout`); Sarvam's endpoints, model names, speakers, `speech_sample_rate` and response fields; Gemini `generateContent` and OpenAI Chat Completions fields and default model names. The loudness threshold and turn timings are guesses. The whole contract is itself a proposal (CONTROL_PLANE.md).
+Everything in `engine/real.py`: Plivo Call create/delete fields, the number format without `+`, `time_limit`, `CallStatus` values, cancelling a ringing call with `Request/{request_uuid}`, and signature V3 (rebuilt from memory of plivo-python's `validate_v3_signature`: URL, then each POST parameter as key then value sorted by key, then `.` and the nonce); LiveKit's Twirp `CreateRoom`, the JWT grant names, SIP trunk and dispatch rule behaviour, and the Python SDK calls (`Room`, `AudioStream`, `AudioSource`, `capture_frame`, `wait_for_playout`); Sarvam's endpoints, model names, speakers, `speech_sample_rate` and response fields, including language identification (`language_code=unknown` in, `language_code` out) and whether it is as accurate as a fixed language; Gemini `generateContent` and OpenAI Chat Completions fields and default model names. The loudness threshold and turn timings are guesses. The whole contract is itself a proposal (CONTROL_PLANE.md).
 
 ## Costs
 
@@ -134,4 +145,4 @@ Per-minute costs to confirm with vendors before any pricing decision: Plivo outb
 3. **A repeated idempotency key with a different body** gets 409 here; the contract says "return the original call". The same body does return the original call.
 4. **No insight in the event.** The app stores which approved answer was used, or why a call was escalated, for practice calls only; the event has no field for it.
 5. `started_at` is not defined in the contract; the engine sends the answer time for completed calls.
-6. Inbound calls have no language choice; they use the inbound profile's first language.
+6. Resolved: inbound calls detect the caller's language (above); `call.completed` already carried `language`, so the contract is unchanged. The language note stays in the engine's call `reason`: the event has no field for it (gap 4).
