@@ -632,7 +632,7 @@ function inbox(){
         <select id="inboxowner" aria-label="Owner">${opt(t.members.map(m=>[m.id,m.name]),view.owner,'All owners')}</select>
         <select id="inboxlanguage" aria-label="Language">${opt(languages().map(l=>[l,l]),view.language,'All languages')}</select>
         <input id="inboxq" aria-label="Search inbox" maxlength="100" placeholder="Search caller, reference or next step" value="${esc(view.q)}"></div>`+
-        card('<div id="inboxrows"><p class="sub">Loading follow-ups…</p></div>');
+        card('<div id="inboxrows"><p class="sub">Loading follow-ups…</p></div>')+'<div id="inboxcallbacks"></div>';
 }
 function inboxRows(){
     return inboxData.rows.map(r=>item(r.lead_name,[r.outcome,r.note,r.owner_name||'Unassigned',(r.closed?'Resolved':'Due '+stamp(r.due)),r.language].join(' · '),
@@ -647,12 +647,20 @@ async function loadInbox(){
     inboxData=data;
     $('inboxtabs').innerHTML=Object.entries(tabs).map(([k,n])=>btn(n+' '+pill(inboxData.counts[k],k==='priority'?'red':''),'tab:'+k,view.tab===k?'primary':'')).join('');
     $('inboxrows').innerHTML=inboxRows();
+    $('inboxcallbacks').innerHTML=callbacksHTML(inboxData.callbacks||[]);
     $('inboxcsv').href=base()+'/inbox.csv?'+query;
     const update=(k,v)=>{view[k]=v;view.shown=50;return loadInbox().catch(error=>notify(error.message))};
     $('inboxowner').onchange=e=>update('owner',e.target.value);
     $('inboxlanguage').onchange=e=>update('language',e.target.value);
     $('inboxq').oninput=e=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>update('q',e.target.value.trim()),250)};
 }
+// --- W3 callbacks ---
+// Callbacks the live agent scheduled during calls, already moved inside calling hours (IST). Read-only here.
+function callbacksHTML(list){
+    return list.length?card('<h2>Callbacks '+pill(list.length)+'</h2>'+list.map(c=>item(c.lead_name,
+        [c.reference,stamp(c.at),c.who==='human'?'Staff to call':'AI to call'].join(' · '),'')).join('')):'';
+}
+// --- end W3 ---
 async function resolve(id){
     const r=by(inboxData.rows,id);
     await api(base()+'/tasks/'+id,'PUT',{owner:r.owner,note:r.note,due:r.due,closed:!r.closed,version:r.version});

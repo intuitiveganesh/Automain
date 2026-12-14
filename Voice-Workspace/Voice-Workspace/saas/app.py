@@ -14,6 +14,7 @@ import billing
 import business
 import automation
 import connectors
+import cp_tools
 import inbox
 import limits
 import live
@@ -37,7 +38,7 @@ async def lifespan(app):
 app = FastAPI(title="Your Brand", lifespan=lifespan, docs_url=None, redoc_url=None)
 # Signed server-to-server callbacks authenticate with their own signature instead of the browser header check,
 # and keep their own body limits; the browser rate limit does not apply to them.
-SIGNED = {"/api/razorpay/webhook", "/api/control-plane/events", whatsapp.WEBHOOK}
+SIGNED = {"/api/razorpay/webhook", "/api/control-plane/events", "/api/control-plane/tools", whatsapp.WEBHOOK}
 app.add_middleware(limits.Limits, exempt=SIGNED)  # runs inside protect(), so its 413 and 429 replies get the same headers
 
 
@@ -96,6 +97,7 @@ app.include_router(automation.router)
 app.include_router(live.router)
 app.include_router(profiles.router)
 app.include_router(ops.router)
+app.include_router(cp_tools.router)
 app.include_router(whatsapp.router)
 app.mount("/", StaticFiles(directory=core.ROOT / "static", html=True), name="web")
 

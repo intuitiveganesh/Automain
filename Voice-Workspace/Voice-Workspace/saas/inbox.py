@@ -10,6 +10,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
 
+import cp_tools
 import solutions
 from core import PREFIX, do_not_contact, member, now, one, rows, tx
 
@@ -65,7 +66,9 @@ def inbox(request: Request, space: str, state: State = "open", priority: bool = 
           owner: Short = "", language: Short = "", q: Annotated[str, Query(max_length=100)] = "",
           limit: Annotated[int, Query(ge=1, le=200)] = 50, offset: Annotated[int, Query(ge=0)] = 0):
     found, counts, _ = filtered(request, space, state, priority, owner, language, q)
-    return {"rows": found[offset:offset + limit], "total": len(found), "counts": counts}
+    with tx(False) as db:  # W3: callbacks the live agent scheduled
+        callbacks = cp_tools.callbacks(db, space)
+    return {"rows": found[offset:offset + limit], "total": len(found), "counts": counts, "callbacks": callbacks}
 
 
 def cell(value):

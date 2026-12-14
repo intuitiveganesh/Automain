@@ -8,6 +8,7 @@ from pydantic import Field, StringConstraints
 import automation
 import billing
 import connectors
+import cp_tools
 import knowledge
 import live
 import profiles
@@ -162,6 +163,7 @@ def snapshot(request: Request, space: str):
                 orders=rows(db, "SELECT * FROM orders WHERE space=? ORDER BY rowid DESC", space),
                 ledger=rows(db, "SELECT * FROM ledger WHERE space=? ORDER BY rowid DESC LIMIT 100", space),
                 audit=rows(db, "SELECT * FROM audit WHERE space=? ORDER BY rowid DESC LIMIT 50", space),
+                knowledge_gaps=cp_tools.gaps(db, space),  # W3: questions the live agents could not answer
             )
         return data
 

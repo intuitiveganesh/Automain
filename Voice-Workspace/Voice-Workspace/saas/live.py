@@ -11,6 +11,7 @@ import hmac
 import json
 import os
 import re
+from datetime import datetime
 from typing import Annotated, Literal
 
 import httpx
@@ -20,7 +21,10 @@ from pydantic import Field, StringConstraints, ValidationError, model_validator
 import billing
 import business
 import connectors
+import ops
+import profiles
 import solutions
+from automation import IST
 from core import PREFIX, Input, audit, do_not_contact, member, now, once, one, phone, record, require, rows, tx, uid
 
 router = APIRouter()
@@ -30,6 +34,7 @@ TRANSFERRED = "Note the outcome of the transferred call"
 MINUTE = 60  # each call in flight needs at least this much balance before another intent is sent
 WINDOW = 300  # seconds of clock difference accepted on a signed event
 REMOTE = r"c_[a-zA-Z0-9_-]{1,96}"
+PROFILE = r"[a-zA-Z0-9_-]{1,64}@(draft|live)"  # an intent's profile: the sandbox draft or an agent's live profile
 # Audience rows a completion may still close: in flight, unclear after dispatch, or unreached.
 OPEN_TO_COMPLETION = ("dialing", "review", "unreached")
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
@@ -53,6 +58,30 @@ class Transferred(Input):
         return self
 
 
+Count = Annotated[int, Field(ge=0, le=10**12)]
+
+
+class Usage(Input):
+    """What the call used, for the cost ledger (ops.record). Counts the engine did not measure are 0."""
+    stt_seconds: Count = 0
+    llm_input_tokens: Count = 0
+    llm_output_tokens: Count = 0
+    tts_characters: Count = 0
+    telephony_seconds: Count = 0
+    whatsapp_utility: Count = 0
+    whatsapp_marketing: Count = 0
+
+
+class Recording(Input):
+    key: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9/_.-]{1,200}$")]
+
+
+class Latency(Input):
+    p50_ms: Count
+    p95_ms: Count
+    turns: Count
+
+
 class Completed(Input):
     call_id: Annotated[str, StringConstraints(pattern="^"+REMOTE+"$")]
     tenant: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{1,64}$")]
@@ -65,6 +94,9 @@ class Completed(Input):
     started_at: int = Field(ge=1, le=4102444800)
     intent_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{24}$")] | None = None
     transfer: Transferred | None = None
+    usage: Usage | None = None
+    recording: Recording | None = None
+    latency: Latency | None = None
 
 
 class Failed(Input):
@@ -123,22 +155,38 @@ def enabled(space):
     return True
 
 
-@router.post("/api/control-plane/events")
-async def events(request: Request):
+def bound():
+    """The bound workspace and its Control Plane settings; 404 when live calling is off."""
     space = os.getenv("VOICE_CP_SPACE", "")
     require(space and enabled(space), "Disabled", 404)
-    _, secret, tenant, _ = connectors.cp_settings(space)
-    raw = bytearray()
-    async for chunk in request.stream():
-        require(len(raw)+len(chunk) <= 262144, "Payload too large", 413)
-        raw.extend(chunk)
+    return space, connectors.cp_settings(space)
+
+
+def verify(request, secret, message):
+    """X-Voice-Time within the window and X-Voice-Signature = HMAC-SHA256(time + "." + message), constant time."""
     stamp = request.headers.get("X-Voice-Time", "")
     require(re.fullmatch(r"[0-9]{1,12}", stamp) and abs(now()-int(stamp)) <= WINDOW, "Stale or missing time", 401)
-    expected = "sha256=" + hmac.new(secret.encode(), stamp.encode()+b"."+bytes(raw), hashlib.sha256).hexdigest()
+    expected = "sha256=" + hmac.new(secret.encode(), stamp.encode()+b"."+message, hashlib.sha256).hexdigest()
     signature = request.headers.get("X-Voice-Signature", "")
     require(hmac.compare_digest(expected.encode(), signature.encode()), "Invalid signature", 401)
+
+
+async def signed_body(request, secret, limit):
+    """The raw body, at most `limit` bytes (413), once its signature checks out (401)."""
+    raw = bytearray()
+    async for chunk in request.stream():
+        require(len(raw)+len(chunk) <= limit, "Payload too large", 413)
+        raw.extend(chunk)
+    verify(request, secret, bytes(raw))
+    return bytes(raw)
+
+
+@router.post("/api/control-plane/events")
+async def events(request: Request):
+    space, (_, secret, tenant, _) = bound()
+    raw = await signed_body(request, secret, 262144)
     try:
-        event = Event.model_validate_json(bytes(raw))
+        event = Event.model_validate_json(raw)
         kind = {"call.completed": Completed, "call.failed": Failed}.get(event.type)
         data = kind.model_validate(event.data) if kind else None
     except ValidationError:
@@ -196,6 +244,7 @@ def completed(db, space, tenant, data):
     missing = billing.debit(db, space, ident, data.seconds, partial=True)
     if missing:
         audit(db, space, ACTOR, "billing.shortfall", f"{ident}/{missing}")
+    ops.record(db, space, ident, *(part and part.model_dump() for part in (data.usage, data.recording, data.latency)))
     if intent:
         db.execute("UPDATE live_audience SET state='done',remote=?,updated=? WHERE space=? AND intent=?",
                    (data.call_id, now(), space, intent["intent"]))
@@ -352,6 +401,18 @@ def recheck(space, campaign, item):
     return reason
 
 
+def slot_values(db, space, lead):
+    """The intent's per-call slots: the lead's name and reference, and the dates (IST) and outcomes of their last
+    two calls. Never transcripts or anything else said on a call."""
+    contact = record(db, "leads", space, lead)
+    last = rows(db, "SELECT created,outcome FROM calls WHERE space=? AND lead=? ORDER BY created DESC,rowid DESC LIMIT 2",
+                space, lead)
+    summary = "; ".join(datetime.fromtimestamp(c["created"], IST).strftime("%d %b %Y") + " " + c["outcome"]
+                        for c in last)
+    return {"lead_name": contact["name"], "lead_reference": contact["reference"],
+            "last_calls_summary": "Last calls: " + summary + "." if last else ""}
+
+
 def send(space, campaign, intents):
     """Post each intent with no transaction open. Anything but a clear acceptance goes to review: the call may
     have been placed, so it is never sent again automatically."""
@@ -361,17 +422,22 @@ def send(space, campaign, intents):
     with tx(False) as db:
         row = record(db, "campaigns", space, campaign)
         language, handover = row["language"], transfer(db, space, row["agent"])
-        # The staff member's summary names the lead; nothing else about them is sent.
-        callers = {item["lead"]: {k: record(db, "leads", space, item["lead"])[k] for k in ("name", "reference")}
-                   for item in intents} if handover else {}
+        # The agent's published profile when it has one, else the configured sandbox draft.
+        published = row["agent"] + "@live"
+        if re.fullmatch(PROFILE, published) and profiles.export(db, space, row["agent"], "live") is not None:
+            profile = published
+        # Per-call prompt slots and the staff member's summary name the lead; nothing else about them is sent.
+        slots = {item["lead"]: slot_values(db, space, item["lead"]) for item in intents}
     for item in intents:
         if reason := recheck(space, campaign, item):
             continue
         body = {"tenant": tenant, "direction": "outbound", "channel": "pstn", "to": item["to"], "test": False,
                 "owner_approved": True, "reason": "campaign", "profile": profile, "language": language,
-                "intent_id": item["intent"], "idempotency_key": f"voice:{space}:{campaign}:{item['lead']}"}
+                "intent_id": item["intent"], "idempotency_key": f"voice:{space}:{campaign}:{item['lead']}",
+                "slots": slots[item["lead"]]}
         if handover:
-            body["transfer"] = handover | {"caller": callers[item["lead"]]}
+            lead = slots[item["lead"]]
+            body["transfer"] = handover | {"caller": {"name": lead["lead_name"], "reference": lead["lead_reference"]}}
         try:
             res = httpx.post(url+"/v1/calls", json=body, headers={"Authorization": "Bearer "+secret},
                              timeout=8, follow_redirects=False, trust_env=False)

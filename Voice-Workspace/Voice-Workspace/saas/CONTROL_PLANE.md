@@ -4,7 +4,7 @@
 
 ## Switches
 
-Everything is off unless all of these are set. If any is missing or invalid, campaigns use the practice simulator and the event endpoint returns 404.
+Everything is off unless all of these are set. If any is missing or invalid, campaigns use the practice simulator and the event, profile and tool endpoints return 404.
 
 | Variable | Meaning |
 |---|---|
@@ -13,7 +13,7 @@ Everything is off unless all of these are set. If any is missing or invalid, cam
 | `VOICE_CP_TENANT` | Control Plane tenant mapped to that workspace, `[a-zA-Z0-9_-]{1,64}` |
 | `VOICE_CP_URL` | Service root, fixed `https://` URL with no credentials, query or fragment |
 | `VOICE_CP_SECRET` | At least 16 characters. Used as the Bearer key for intents and as the HMAC key for events. |
-| `VOICE_CP_PROFILE` | Optional, default `assistant@draft`. Must match `[a-zA-Z0-9_-]{1,64}@draft`, the same rule as the simulator. |
+| `VOICE_CP_PROFILE` | Optional, default `assistant@draft`. Must match `[a-zA-Z0-9_-]{1,64}@draft`, the same rule as the simulator. Used for a campaign intent only when the campaign's agent has no live profile (see [Profile and slots](#profile-and-slots)). |
 | `VOICE_CP_DIAL_TIMEOUT` | Optional, default `1800`. Whole seconds, at least 300, that an audience row may stay `dialing` with no event. |
 
 Settings shows "Live calling: On" only when the workspace is bound and the flag is set.
@@ -35,12 +35,19 @@ Settings shows "Live calling: On" only when the workspace is bound and the flag 
   "language": "English",
   "intent_id": "5f0c1a2b3c4d5e6f7a8b9c0d",
   "idempotency_key": "voice:{workspace_id}:{campaign_id}:{lead_id}",
+  "slots": {"lead_name": "Sample Lead", "lead_reference": "l-1",
+            "last_calls_summary": "Last calls: 14 Dec 2026 Callback; 10 Dec 2026 Booked."},
   "transfer": {"number": "+910000000777", "hours": {"start": 9, "end": 18}, "announce": true,
                "caller": {"name": "Sample Lead", "reference": "l-1"}}
 }
 ```
 
 - `transfer` is optional and sent only when the campaign's agent has a staff number (see [Warm transfer](#warm-transfer)).
+
+### Profile and slots
+
+- `profile` is `"<agent id>@live"` when the campaign's agent has a published live profile, so the engine fetches it from the app ([below](#agent-profile-control-plane--app)); otherwise it is `VOICE_CP_PROFILE`. Either way it matches `[a-zA-Z0-9_-]{1,64}@(draft|live)`.
+- `slots` is always sent and fills the profile's per-call prompt slots: `lead_name` and `lead_reference` of the lead, and `last_calls_summary`, the IST dates and outcomes of the lead's last two calls (`""` when there are none). It never carries transcripts or anything said on a call. The other slots (`business`, `language`, `programme`, `call_script`) come from the profile and the intent's `language`.
 
 - One intent per eligible lead. A campaign run sends up to ten intents, one after another.
 - `idempotency_key` is stable per campaign and lead. The Control Plane must return the original call for a repeated key and never dial twice.
@@ -108,6 +115,9 @@ The app rejects a body over 256 KB with 413. A bad or stale signature gets 401, 
 | `started_at` | Unix seconds |
 | `intent_id` | Optional. Required for campaign calls: the `intent_id` from the intent. |
 | `transfer` | Optional, only when a warm transfer was tried: `{"attempted": bool, "connected": bool, "seconds": 0–86400}`. `seconds` is the staff leg's connected time. `connected: true` needs `attempted: true` (422 otherwise). |
+| `usage` | Optional: `{stt_seconds, llm_input_tokens, llm_output_tokens, tts_characters, telephony_seconds, whatsapp_utility, whatsapp_marketing}`, each a non-negative integer; an omitted count is 0. For the cost ledger. |
+| `recording` | Optional: `{"key": "..."}`, the recording's storage key, `[a-zA-Z0-9/_.-]{1,200}`. Never a URL. |
+| `latency` | Optional: `{"p50_ms", "p95_ms", "turns"}`, all three required, non-negative integers. For the scorecard. |
 
 There are no other fields, including at the top level. In particular the payload cannot name a workspace: the workspace is always `VOICE_CP_SPACE`.
 
@@ -126,7 +136,8 @@ There are no other fields, including at the top level. In particular the payload
 3. **Records it like a practice call.** It uses the same function as practice calls: the call with the agent snapshot, a follow-up task for the workspace owner, the queued actions under the message rules and consent, the insight, and the audit entry `live.completed`.
 4. **Bills the connected seconds.** If the balance is short, the call is still recorded, the available seconds are debited, and `billing.shortfall` is audited with target `{call_id}/{missing_seconds}`. *This is a pilot accounting rule; confirm it with the business owner.*
 5. **Closes the campaign row.** A campaign completion marks its audience row `done`. When no rows are queued or dialing, a running campaign becomes `done`.
-6. **Records a warm transfer.** A `transfer` is stored with the call (`live_transfers`) and shown in call detail. When it connected, the follow-up task is "Note the outcome of the transferred call", due in an hour, instead of the outcome's own (Human handoff for `Escalated`); otherwise the task is unchanged. Only the call's `seconds` (the caller leg) is billed; the staff leg's seconds are recorded, not billed.
+6. **Passes the extras on.** In the same transaction, after the call is recorded and billed, the app calls `ops.record(db, workspace, local_call_id, usage, recording, latency)` with each object as a plain dict, or `None` when it was not sent. If that fails, nothing of the event is kept and it can be sent again. A duplicate completion does not call it again.
+7. **Records a warm transfer.** A `transfer` is stored with the call (`live_transfers`) and shown in call detail. When it connected, the follow-up task is "Note the outcome of the transferred call", due in an hour, instead of the outcome's own (Human handoff for `Escalated`); otherwise the task is unchanged. Only the call's `seconds` (the caller leg) is billed; the staff leg's seconds are recorded, not billed.
 
 n8n deliveries for live calls carry `"practice": false`.
 
@@ -158,6 +169,66 @@ When a campaign runs and when the workspace snapshot loads, rows still `dialing`
 
 A `call.completed` that arrives for an `unreached` row (timed out or failed) is still recorded and billed, because the call happened, and the row becomes `done`.
 
+## Agent profile (Control Plane → app)
+
+`GET /api/control-plane/agents/{agent}/profile?stage=live` (or `stage=draft` for test calls). The engine fetches it at every call start. Signed like the events, with the same headers, key and ±300 s window, but over the request line instead of a body:
+
+```
+message   = X-Voice-Time + "." + "GET " + path + "?" + query
+signature = "sha256=" + hex(HMAC-SHA256(VOICE_CP_SECRET, message))
+```
+
+Example (Python, `secret` is `VOICE_CP_SECRET`):
+
+```python
+import hashlib, hmac, time
+path, query = "/api/control-plane/agents/5f0c1a2b3c4d5e6f7a8b9c0d/profile", "stage=live"
+ts = str(int(time.time()))
+sig = "sha256=" + hmac.new(secret.encode(), (ts + ".GET " + path + "?" + query).encode(), hashlib.sha256).hexdigest()
+# GET {app}{path}?{query} with headers X-Voice-Time: ts, X-Voice-Signature: sig
+```
+
+`query` is exactly what is sent after `?`, and it must be `stage=live` or `stage=draft` and nothing else (422). The signature binds the method, path and query, so a signature for one agent or stage does not fetch another. The reply is the `voice.profile/1` JSON from [ARCHITECTURE-R4.md](ARCHITECTURE-R4.md), as stored. 401 for a bad or stale signature; 404 when live calling is off, when the agent is not in `VOICE_CP_SPACE`, or when that stage has no profile. The staff number is never in the profile.
+
+## Tool gateway (Control Plane → app)
+
+`POST /api/control-plane/tools`, signed exactly like the events (`X-Voice-Time + "." + raw body`). It skips the browser header check and the browser rate limit, like the events. Body at most 32 KB (413).
+
+```json
+{"id": "tool_01", "version": 1, "tenant": "sandbox", "call_id": "c_abc123", "agent": "5f0c1a2b3c4d5e6f7a8b9c0d",
+ "intent_id": "5f0c1a2b3c4d5e6f7a8b9c0d", "number": "+910000012345",
+ "tool": "schedule_callback", "args": {"at": 1765710000, "who": "human"}}
+```
+
+| Field | Rule |
+|---|---|
+| `id` | Tool call ID, `[A-Za-z0-9_-]{1,100}`. A repeated ID returns the stored reply and changes nothing. The ID is stored in the same transaction as the tool's effect, so a call that failed can be sent again. |
+| `version` | `1` |
+| `tenant` | Must equal `VOICE_CP_TENANT` (403 otherwise) |
+| `call_id` | Remote call ID, `c_[a-zA-Z0-9_-]{1,96}` |
+| `agent` | An agent of `VOICE_CP_SPACE` (422 otherwise) |
+| `intent_id` | Optional: the campaign intent. It must belong to that agent's campaign (422) and to this call if the intent already has a call (409). |
+| `number` | Required, E.164: the other party |
+| `tool` | One of the twelve below |
+| `args` | The tool's arguments, below. Unknown arguments get 422. |
+
+No other fields; the payload cannot name a workspace. **Lead:** the intent's lead when `intent_id` is given, else the lead with that `number` in the bound workspace, else a new lead with that number and **no** opt-in (as for inbound calls). **Gate:** the tool must be switched on in the agent's live profile (`profiles.enabled_tools`), else 403; `end_call` is always allowed. **Reply:** `{"ok": true, "result": {...}}`, or `{"ok": false, "say": "<line to say>"}` when the app refuses.
+
+| Tool | `args` | App effect and `result` |
+|---|---|---|
+| `next_batches` | none | `{"facts": [...]}` from the live profile (`[]` without one) |
+| `search_knowledge` | `query` (1–300 chars) | `sources.search` (up to 3): `{"found": true, "results": [{"source", "title", "text"}]}`; nothing found: `{"found": false, "say": "A counsellor will confirm that."}`. The query is not stored. |
+| `save_lead_details` | any of `profession`, `experience`, `goal`, `interest`, `notes` (each ≤ 200 chars) | Stored for the lead; fields not sent keep their saved value. `{"saved": [names]}` |
+| `reserve_seat` | ignored | Off until the owner approves seat payments: `ok: false`, "A counsellor will help you reserve a seat." |
+| `send_whatsapp_details` | none | Only with WhatsApp opt-in and no do-not-contact (else `ok: false`). Marks the call once (`{"marked": true}`; again for the same call: `"duplicate": true`). The message itself is sent by the message rule for the call's outcome (for example a "Details sent" outcome rule), which checks consent again at send time. |
+| `schedule_callback` | `at` (Unix seconds), `who` (`ai` or `human`) | Stored for the lead, moved to now if in the past, then to the next opening of the workspace's calling hours (IST). Shown in the inbox. `{"at", "who"}` |
+| `transfer_to_human` | none | `{"available": true}` inside the agent's transfer hours (its own, else the workspace's calling hours); otherwise, or with no staff number, a human callback at the next opening: `{"available": false, "callback_at"}`. The staff number is never returned. |
+| `note_unanswered` | `question` (1–300 chars) | Stored as a knowledge gap for the agent, listed for the owner (`knowledge_gaps` in the workspace snapshot). Never logged or audited. `{"noted": true}` |
+| `opt_out` | `scope` (`voice`, default, or `all`) | `guard.opt_out(db, workspace, lead, scope, "control-plane")`. `{"opted_out": scope}` |
+| `data_deletion_request` | none | `guard.deletion_request(db, workspace, lead, "call")`: do-not-contact and an open request for the owner; nothing is deleted. `{"recorded": true}` |
+| `machine_answered` | none | `{"acknowledged": true}`; the outcome comes in `call.completed` as `Voicemail` |
+| `end_call` | `outcome` (optional, ≤ 40 chars, ignored) | `{"acknowledged": true}`; the outcome comes in `call.completed` |
+
 ## Warm transfer
 
 Off unless an owner sets a staff number on an agent (`PUT /api/spaces/{space}/agents/{agent}` with `transfer: {"number": E.164, "hours": {"start", "end"} or null, "announce": bool}`; omitted keeps the saved transfer, `null` removes it, and an omitted `number` keeps the saved number). The full number is kept in `agent_transfers`, apart from the agent's config, so call snapshots never hold it; the workspace snapshot shows it masked like lead phones.
@@ -173,4 +244,5 @@ Off unless an owner sets a staff number on an agent (`PUT /api/spaces/{space}/ag
 ## Not covered yet
 
 - Cancelling dialing calls when a campaign is paused or cancelled.
-- Recordings, real-time status and per-call reservations on the Control Plane side.
+- Real-time status and per-call reservations on the Control Plane side.
+- Marking a callback done, and dialling it automatically: callbacks are a list in the inbox for staff.
