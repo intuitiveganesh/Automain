@@ -288,22 +288,23 @@ function test(id){
 async function detail(id){
     const c=await api(base()+'/calls/'+id),task=t.tasks.find(v=>v.call===id),a=c.snapshot;
     panel('Call details',`<div class="row"><h2>${nameOf(c.lead)}</h2>${badge(c.outcome)}</div><p class="sub">${stamp(c.created)} · ${esc(c.language)} · ${dur(c.seconds)}</p>
-        ${info(`<b>${esc(a.name)} · v${c.revision}</b><br>Practice · ${esc(a.provider)} ${a.provider==='LiveKit'?' / Sarvam / '+esc(a.model):''}`)}
+        ${info(`<b>${esc(a.name)} · v${c.revision}</b><br>${c.live?'Live call · '+esc(c.live.direction)+' · Control Plane':'Practice · '+esc(a.provider)+(a.provider==='LiveKit'?' / Sarvam / '+esc(a.model):'')}`,c.live?'green':'')}
         ${c.simulation?info('Control Plane simulator · '+esc(c.simulation.state)+' · '+stamp(c.simulation.checked),'blue'):''}
         ${c.insight?info(c.insight.reason?'Handed to a person · '+esc(c.insight.reason):c.insight.matched?'Approved answer · '+esc(c.insight.matched):'No approved answer matched · fallback used',c.insight.reason?'amber':'green'):''}
-        <h3>Sample transcript</h3>${c.transcript.map((v,i)=>`<div class="chat ${i===1?'':'ai'}"><small>${i===1?'Caller':'AI assistant'}</small>${esc(v)}</div>`).join('')}
+        <h3>${c.live?'Transcript':'Sample transcript'}</h3>${c.transcript.map((v,i)=>{const caller=c.live?v.speaker==='caller':i===1;
+            return `<div class="chat ${caller?'':'ai'}"><small>${caller?'Caller':'AI assistant'}</small>${esc(c.live?v.text:v)}</div>`}).join('')}
         ${task?btn(task.closed?'View completed task':'Manage follow-up','task:'+task.id,'primary',17):''}
         ${btn('Open lead','lead:'+c.lead,'',3)}
         ${owner()?`<div><h3>After the call</h3>${t.jobs.filter(j=>j.call===id).map(jobRow).join('')||'<p class="sub">No actions queued.</p>'}</div>`:''}
-        <small>Practice call ID · ${esc(id)}</small>`);
+        <small>${c.live?'Call':'Practice call'} ID · ${esc(id)}</small>`);
 }
 // Outreach and automation queue
 function campaigns(){
     return head('Campaigns','Practice outbound calling with consent checks.',btn('New campaign','campaign','primary',11))+
         card(`<div class="line">${tile(3,'green')}<div><h2>${t.leads.filter(l=>l.voice&&!l.dnc).length} eligible contacts</h2><p class="sub">Only leads with voice opt-in and no do-not-contact request can be included.</p></div></div>`)+
         `<div class="two sp">${t.campaigns.map(c=>card(`<div class="row"><h2>${esc(c.name)}</h2>${badge(c.status)}</div>
-            <p class="sub">${esc(c.language)} · ${c.total} contacts</p><div class="feature sp">${c.done} complete · ${c.excluded} excluded · ${c.pending} remaining</div>
-            <div class="actions sp">${['cancelled','done'].includes(c.status)?'':btn('Run '+Math.min(c.pending,10)+' tests','batch:'+c.id+':run','primary')+
+            <p class="sub">${esc(c.language)} · ${c.total} contacts</p><div class="feature sp">${c.done} complete · ${c.excluded} excluded · ${c.pending} remaining${c.dialing?' · '+c.dialing+' dialing':''}${c.no_phone?' · '+c.no_phone+' excluded without phone':''}${c.review?' · '+c.review+' to review':''}</div>
+            <div class="actions sp">${['cancelled','done'].includes(c.status)?'':btn((t.live_calls?'Call ':'Run ')+Math.min(c.pending,10)+(t.live_calls?'':' tests'),'batch:'+c.id+':run','primary')+
                 (c.status==='running'?btn('Pause','batch:'+c.id+':pause'):'')+btn('Cancel','batch:'+c.id+':cancel','link')}
             ${btn('Results','results:'+c.id,'link')}</div>`)).join('')||empty('Create a draft to review your audience.')}</div>`;
 }
@@ -321,8 +322,8 @@ function campaign(){
 }
 function batch(id,action){
     const c=by(t.campaigns,id);
-    panel(action==='run'?'Run practice batch':action==='pause'?'Pause campaign':'Cancel campaign',
-        info(action==='run'?`Up to ${dur(Math.min(10,c.pending)*91)} min of practice credit. Each eligible contact gets a sample callback task.`:'This changes the status of this campaign.'),
+    panel(action==='run'?(t.live_calls?'Place live calls':'Run practice batch'):action==='pause'?'Pause campaign':'Cancel campaign',
+        info(action!=='run'?'This changes the status of this campaign.':t.live_calls?`Up to ${Math.min(10,c.pending)} real calls through the Control Plane. Contacts without opt-in or a phone number are skipped. Minutes are charged as calls complete.`:`Up to ${dur(Math.min(10,c.pending)*91)} min of practice credit. Each eligible contact gets a sample callback task.`,t.live_calls&&action==='run'?'amber':''),
         'Confirm',async (_,key)=>{
             await post('/campaigns/'+id+'/'+action,undefined,key);
             await refresh(4,'Campaign updated');
@@ -391,6 +392,7 @@ function settings(){
         ${card(`<div class="row"><h2>Languages and outcomes</h2>${owner()?btn('Edit','solution','link'):''}</div>
         <p class="sub">Industry · ${esc(t.solution.pack_name)}</p>
         <div class="line sp">${languages().map(l=>pill(l)).join('')}</div>
+        ${item('Live calling',t.live_calls?'On · campaigns place real calls through the Control Plane':'Off · practice calls only','')}
         ${item('Campaign calling hours',t.solution.calling_hours.start+':00–'+t.solution.calling_hours.end+':00 IST','')}
         ${Object.entries(t.solution.outcomes).map(([n,o])=>item(n,o.next?o.next+' · '+(o.due?'due in '+o.due/3600+' h':'due now'):'No follow-up task',o.priority?pill('Priority','red'):'')).join('')}`)}
         ${card(`<div class="row"><h2>Members</h2>${owner()?btn('Invite staff','invite','link',11):''}</div>`+t.members.map(m=>

@@ -39,17 +39,20 @@ def funds(db, space):
             "remaining": sum(g["remaining"] for g in grants) if active else 0}
 
 
-def debit(db, space, call, seconds):
+def debit(db, space, call, seconds, partial=False):
+    """Take seconds from eligible grants. Practice calls need the full balance. A live call has already happened,
+    so partial=True takes what is there and returns the seconds it could not cover (pilot accounting rule)."""
     available = funds(db, space)
-    require(available["remaining"] >= seconds, "Insufficient time or expired plan", 402)
-    left = seconds
+    require(partial or available["remaining"] >= seconds, "Insufficient time or expired plan", 402)
+    taken = left = min(seconds, available["remaining"])
     for g in available["grants"]:
+        if not left:
+            break
         take = min(left, g["remaining"])
         db.execute("UPDATE grants SET remaining=remaining-? WHERE space=? AND source=?", (take, space, g["source"]))
         left -= take
-        if not left:
-            break
-    db.execute("INSERT INTO ledger VALUES(?,?,?,?)", (space, "call/"+call, -seconds, now()))
+    db.execute("INSERT INTO ledger VALUES(?,?,?,?)", (space, "call/"+call, -taken, now()))
+    return seconds - taken
 
 
 def settle(db, order, payment, paise, currency, captured):

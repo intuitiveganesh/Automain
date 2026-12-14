@@ -1,0 +1,322 @@
+"""Live voice through the Control Plane, with mocked HTTP only. Fictional +91 00000 numbers."""
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import sqlite3
+from unittest.mock import patch
+
+import httpx
+
+from tests.test_pilot import Base
+import connectors
+import core
+
+NUMBER, OTHER, NEW = "+910000012345", "+910000054321", "+910000077777"
+ACCEPTED = {"tenant_id": "sandbox", "test": False, "channel": "pstn", "call_id": "c_live1", "state": "queued"}
+
+
+def reply(body=ACCEPTED, status=200):
+    return httpx.Response(status, json=body, request=httpx.Request("POST", "https://cp.test/v1/calls"))
+
+
+class Live(Base):
+    def setUp(self):
+        super().setUp()
+        self.secret = secrets.token_hex(16)
+        os.environ.update(VOICE_LIVE_CALLS="1", VOICE_CP_SPACE=self.space, VOICE_CP_TENANT="sandbox",
+                          VOICE_CP_URL="https://cp.test", VOICE_CP_SECRET=self.secret)
+        self.agent = self.state()["agents"][0]["id"]
+        self.lead_id = self.lead("Sample", "l-1", phone=NUMBER)
+        self.serial = 0
+
+    def state(self):
+        return self.client.get(self.url).json()
+
+    def lead(self, name, ref, voice=True, **kw):
+        body = dict(name=name, reference=ref, voice=voice, whatsapp=False, evidence="Practice form", **kw)
+        r = self.client.post(self.url + "/leads", json=body, headers={"Idempotency-Key": ref})
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()["id"]
+
+    def event(self, **data):
+        self.serial += 1
+        base = dict(call_id="c_in%d" % self.serial, tenant="sandbox", direction="inbound", number=NUMBER,
+                    language="English", outcome="Callback", seconds=120, started_at=core.now() - 130,
+                    transcript=[{"speaker": "agent", "text": "Hello"}, {"speaker": "caller", "text": "Fees?"}])
+        return {"id": "evt_%d" % self.serial, "version": 1, "type": "call.completed", "data": base | data}
+
+    def deliver(self, event, secret=None, at=None, signature=None):
+        raw = json.dumps(event).encode()
+        ts = str(core.now() if at is None else at)
+        mac = hmac.new((secret or self.secret).encode(), ts.encode() + b"." + raw, hashlib.sha256).hexdigest()
+        # A plain client: no X-Voice-Client header, like the Control Plane.
+        return self.client_for().post("/api/control-plane/events", content=raw, headers={
+            "X-Voice-Client": "", "Content-Type": "application/json", "X-Voice-Time": ts,
+            "X-Voice-Signature": signature or "sha256=" + mac})
+
+    def query(self, sql, *args):
+        with core.tx(False) as db:
+            return core.rows(db, sql, *args)
+
+    def campaign(self, leads, key="c"):
+        body = dict(name="Batch", agent=self.agent, language="English", leads=leads)
+        r = self.client.post(self.url + "/campaigns", json=body, headers={"Idempotency-Key": key})
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()["id"]
+
+    def start(self, campaign, key="r"):
+        return self.client.post(self.url + "/campaigns/" + campaign + "/run", headers={"Idempotency-Key": key})
+
+    def audience(self, campaign):
+        return {r["lead"]: r["state"] for r in self.query("SELECT lead,state FROM audience WHERE campaign=?", campaign)}
+
+
+class Events(Live):
+    def test_signature_valid_invalid_stale_and_replayed(self):
+        event = self.event()
+        self.assertEqual(self.deliver(event, secret="x" * 32).status_code, 401)
+        self.assertEqual(self.deliver(event, signature="sha256=" + "0" * 64).status_code, 401)
+        self.assertEqual(self.deliver(event, at=core.now() - 301).status_code, 401)
+        self.assertEqual(self.deliver(event, at=core.now() + 301).status_code, 401)
+        self.assertEqual(self.query("SELECT * FROM calls"), [])
+        first = self.deliver(event, at=core.now() - 290)
+        self.assertEqual(first.status_code, 200, first.text)
+        again = self.deliver(event)
+        self.assertEqual(again.json(), {"received": event["id"], "duplicate": True})
+        self.assertEqual(len(self.query("SELECT * FROM calls")), 1)
+        self.assertEqual(self.state()["balance"]["remaining"], 6000 - 120)
+
+    def test_disabled_without_flag_or_binding(self):
+        del os.environ["VOICE_LIVE_CALLS"]
+        self.assertEqual(self.deliver(self.event()).status_code, 404)
+        os.environ.update(VOICE_LIVE_CALLS="1", VOICE_CP_SECRET="short")
+        self.assertEqual(self.deliver(self.event(), secret="short").status_code, 404)
+
+    def test_body_limit(self):
+        event = self.event(transcript=[{"speaker": "caller", "text": "x" * 2000}] * 140)
+        self.assertEqual(self.deliver(event).status_code, 413)
+
+    def test_payload_cannot_pick_another_workspace(self):
+        other = self.create("Other")
+        foreign = self.client.post("/api/spaces/" + other + "/leads", json=dict(
+            name="Elsewhere", reference="o-1", voice=True, whatsapp=False, evidence="Form", phone=OTHER)).json()["id"]
+        event = self.event()
+        event["workspace_id"] = other
+        self.assertEqual(self.deliver(event).status_code, 422)
+        event = self.event()
+        event["data"]["workspace_id"] = other
+        self.assertEqual(self.deliver(event).status_code, 422)
+        self.assertEqual(self.deliver(self.event(tenant="another")).status_code, 403)
+        # A number known only in the other workspace is a new caller here; the other workspace is untouched.
+        self.assertEqual(self.deliver(self.event(number=OTHER)).status_code, 200)
+        self.assertEqual(self.query("SELECT space FROM calls"), [{"space": self.space}])
+        self.assertEqual(len(self.query("SELECT * FROM leads WHERE space=?", other)), 1)
+        # An intent id from another workspace is unknown here.
+        with core.tx() as db:
+            campaign = core.uid()
+            db.execute("INSERT INTO campaigns VALUES(?,?,?,?,?,'running',?)", (other, campaign, "X",
+                       self.client.get("/api/spaces/" + other).json()["agents"][0]["id"], "English", core.now()))
+            db.execute("INSERT INTO audience(space,campaign,lead,state) VALUES(?,?,?,'dialing')", (other, campaign, foreign))
+            db.execute("INSERT INTO live_audience VALUES(?,?,?,?,'dialing',NULL,NULL,?)",
+                       (other, campaign, foreign, "a" * 24, core.now()))
+        self.assertEqual(self.deliver(self.event(direction="outbound", intent_id="a" * 24, number=OTHER)).status_code, 422)
+        self.assertEqual(self.query("SELECT space FROM calls"), [{"space": self.space}])
+
+    def test_completion_is_idempotent_per_remote_call(self):
+        first = self.deliver(self.event(call_id="c_same")).json()
+        second = self.deliver(self.event(call_id="c_same")).json()
+        self.assertEqual(second["call"], first["call"])
+        self.assertTrue(second["duplicate"])
+        self.assertEqual(len(self.query("SELECT * FROM calls")), 1)
+        self.assertEqual(len(self.query("SELECT * FROM tasks")), 1)
+        self.assertEqual(self.state()["balance"]["remaining"], 6000 - 120)
+
+    def test_known_number_matches_lead_and_follows_the_practice_path(self):
+        call = self.deliver(self.event()).json()["call"]
+        detail = self.client.get(self.url + "/calls/" + call).json()
+        self.assertEqual(detail["lead"], self.lead_id)
+        self.assertEqual(detail["live"]["direction"], "inbound")
+        self.assertEqual(detail["transcript"][1], {"speaker": "caller", "text": "Fees?"})
+        self.assertEqual(detail["seconds"], 120)
+        s = self.state()
+        self.assertTrue(s["live_calls"])
+        self.assertEqual([t["call"] for t in s["tasks"]], [call])
+        self.assertEqual([j["action"] for j in s["jobs"]], ["sheets"])  # no WhatsApp opt-in
+        self.assertIn("live.completed", [a["event"] for a in s["audit"]])
+        self.assertNotIn("0000012345", json.dumps(s))
+
+    def test_inbound_unknown_number_creates_lead_without_consent(self):
+        call = self.deliver(self.event(number=NEW)).json()["call"]
+        lead = self.query("SELECT l.* FROM leads l JOIN calls c ON c.lead=l.id WHERE c.id=?", call)[0]
+        self.assertNotEqual(lead["id"], self.lead_id)
+        self.assertEqual((lead["voice"], lead["whatsapp"]), (0, 0))
+        self.assertEqual(self.query("SELECT * FROM consent WHERE lead=?", lead["id"]), [])
+        with core.tx(False) as db:
+            self.assertEqual(core.phone(db, self.space, lead["id"]), NEW)
+        self.assertNotIn("0000077777", json.dumps(self.state()))
+
+    def test_unknown_outcome_or_language_escalates_with_reason(self):
+        call = self.deliver(self.event(outcome="Teleported")).json()["call"]
+        detail = self.client.get(self.url + "/calls/" + call).json()
+        self.assertEqual(detail["outcome"], "Escalated")
+        self.assertEqual(detail["insight"]["reason"], "Outcome not set up for this workspace: Teleported")
+        call = self.deliver(self.event(language="Klingon")).json()["call"]
+        detail = self.client.get(self.url + "/calls/" + call).json()
+        self.assertEqual((detail["outcome"], detail["language"]), ("Escalated", "Klingon"))
+        self.assertIn("Language not set up", detail["insight"]["reason"])
+
+    def test_shortfall_records_call_debits_what_is_there_and_audits(self):
+        with core.tx() as db:
+            db.execute("UPDATE grants SET remaining=30")
+        call = self.deliver(self.event(seconds=100)).json()["call"]
+        self.assertEqual(self.client.get(self.url + "/calls/" + call).json()["seconds"], 100)
+        s = self.state()
+        self.assertEqual(s["balance"]["remaining"], 0)
+        self.assertEqual([l["delta"] for l in s["ledger"] if l["event"] == "call/" + call], [-30])
+        self.assertIn({"event": "billing.shortfall", "target": call + "/70"},
+                      [{"event": a["event"], "target": a["target"]} for a in s["audit"]])
+
+    def test_other_event_types_are_ignored_once(self):
+        event = {"id": "evt_x", "version": 1, "type": "call.ringing", "data": {}}
+        self.assertEqual(self.deliver(event).json(), {"received": "evt_x", "ignored": True})
+        self.assertEqual(self.query("SELECT * FROM calls"), [])
+
+    def test_n8n_payload_marks_live_calls(self):
+        self.deliver(self.event())
+        os.environ.update(VOICE_N8N_SPACE=self.space, VOICE_N8N_URL="https://n8n.test", VOICE_N8N_SECRET=self.secret)
+        with patch("connectors.httpx.post", return_value=httpx.Response(200, json={})) as post:
+            connectors.run_job(self.space)
+        self.assertIs(json.loads(post.call_args.kwargs["content"])["practice"], False)
+
+
+@patch("live.httpx.post")
+class Outbound(Live):
+    def test_intent_gating_and_payload(self, post):
+        post.return_value = reply()
+        withdrawn, blocked = self.lead("Withdrawn", "l-2", phone=OTHER), self.lead("Blocked", "l-3", phone=NEW)
+        nophone = self.lead("No phone", "l-4")
+        campaign = self.campaign([self.lead_id, withdrawn, blocked, nophone])
+        self.client.put(self.url + "/leads/" + withdrawn, json=dict(name="Withdrawn", reference="l-2", voice=False,
+                        whatsapp=False, evidence="Asked to stop", version=1))
+        self.client.put(self.url + "/leads/" + blocked, json=dict(name="Blocked", reference="l-3", voice=True,
+                        whatsapp=False, dnc=True, version=1))
+        r = self.start(campaign)
+        self.assertEqual(r.json(), {"id": campaign, "status": "running"})
+        self.assertEqual(post.call_count, 1)
+        body = post.call_args.kwargs["json"]
+        self.assertEqual((body["to"], body["test"], body["owner_approved"], body["profile"], body["tenant"]),
+                         (NUMBER, False, True, "assistant@draft", "sandbox"))
+        self.assertEqual(body["idempotency_key"], f"voice:{self.space}:{campaign}:{self.lead_id}")
+        self.assertEqual(post.call_args.args[0], "https://cp.test/v1/calls")
+        self.assertEqual(self.audience(campaign), {self.lead_id: "dialing", withdrawn: "excluded",
+                                                   blocked: "excluded", nophone: "excluded"})
+        reasons = {r["lead"]: r["reason"] for r in self.query("SELECT lead,reason FROM live_audience")}
+        self.assertEqual(reasons, {self.lead_id: None, withdrawn: "no_opt_in", blocked: "do_not_contact",
+                                   nophone: "no_phone"})
+        card = self.state()["campaigns"][0]
+        self.assertEqual((card["dialing"], card["no_phone"], card["excluded"], card["review"]), (1, 1, 3, 0))
+        self.assertEqual(self.query("SELECT * FROM calls"), [])  # nothing simulated, nothing debited yet
+        self.assertEqual(self.state()["balance"]["remaining"], 6000)
+        self.assertEqual(self.query("SELECT remote FROM live_audience WHERE lead=?", self.lead_id), [{"remote": "c_live1"}])
+        # Replaying the same request sends nothing again.
+        self.assertEqual(self.start(campaign).json(), r.json())
+        self.assertEqual(post.call_count, 1)
+
+        # The completion event closes the audience row and the campaign.
+        intent = body["intent_id"]
+        done = self.deliver(self.event(call_id="c_live1", direction="outbound", intent_id=intent))
+        self.assertEqual(done.status_code, 200, done.text)
+        self.assertEqual(self.audience(campaign)[self.lead_id], "done")
+        self.assertEqual(self.state()["campaigns"][0]["status"], "done")
+        self.assertEqual(self.query("SELECT campaign FROM calls"), [{"campaign": campaign}])
+        self.assertEqual(self.deliver(self.event(call_id="c_other", direction="outbound", intent_id=intent)).status_code, 409)
+
+    def test_outside_calling_hours(self, post):
+        del os.environ["VOICE_CALLING_HOURS"]
+        campaign = self.campaign([self.lead_id])
+        with patch("business.now", return_value=1765650600 + 22 * 3600):  # 22:00 IST
+            self.assertEqual(self.start(campaign).status_code, 409)
+        post.assert_not_called()
+        self.assertEqual(self.audience(campaign), {self.lead_id: "queued"})
+
+    def test_low_balance(self, post):
+        post.return_value = reply()
+        second = self.lead("Second", "l-2", phone=OTHER)
+        campaign = self.campaign([self.lead_id, second])
+        with core.tx() as db:
+            db.execute("UPDATE grants SET remaining=59")
+        self.assertEqual(self.start(campaign).status_code, 402)
+        post.assert_not_called()
+        # Each call in flight holds a minute: 100 seconds funds one intent, the other stays queued.
+        with core.tx() as db:
+            db.execute("UPDATE grants SET remaining=100")
+        self.assertEqual(self.start(campaign, "r2").status_code, 200)
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(sorted(self.audience(campaign).values()), ["dialing", "queued"])
+
+    def test_paused_or_held(self, post):
+        campaign = self.campaign([self.lead_id])
+        self.client.put(self.url + "/settings", json={"actions": [], "paused": True})
+        self.assertEqual(self.start(campaign).status_code, 409)
+        self.client.put(self.url + "/settings", json={"actions": [], "paused": False})
+        operator = self.client.get("/api/me").json()["id"]
+        with core.tx() as db:
+            db.execute("INSERT INTO holds VALUES(?,?,?,?)", (self.space, operator, "Review", core.now()))
+        self.assertEqual(self.start(campaign, "r2").status_code, 409)
+        post.assert_not_called()
+        self.assertEqual(self.audience(campaign), {self.lead_id: "queued"})
+
+    def test_flag_off_keeps_the_practice_path(self, post):
+        del os.environ["VOICE_LIVE_CALLS"]
+        campaign = self.campaign([self.lead_id])
+        self.assertEqual(self.start(campaign).json(), {"id": campaign, "status": "done"})
+        post.assert_not_called()
+        s = self.state()
+        self.assertFalse(s["live_calls"])
+        self.assertEqual([(c["seconds"], c["outcome"]) for c in s["calls"]], [(91, "Callback")])
+        self.assertEqual(self.query("SELECT * FROM live_audience"), [])
+        self.assertEqual(self.query("SELECT * FROM live_calls"), [])
+
+    def test_unbound_workspace_keeps_the_practice_path(self, post):
+        os.environ["VOICE_CP_SPACE"] = "another"
+        campaign = self.campaign([self.lead_id])
+        self.assertEqual(self.start(campaign).json()["status"], "done")
+        post.assert_not_called()
+
+    def test_ambiguous_failure_goes_to_review_and_is_not_retried(self, post):
+        for n, failure in enumerate((httpx.ReadTimeout("timeout"), reply(status=500), reply(dict(ACCEPTED, test=True)))):
+            with self.subTest(failure=failure):
+                post.reset_mock()
+                post.side_effect = failure if isinstance(failure, Exception) else None
+                post.return_value = failure
+                lead = self.lead("L", "lr-%d" % n, phone=NUMBER)
+                campaign = self.campaign([lead], key="c%d" % n)
+                self.assertEqual(self.start(campaign, "r%d" % n).status_code, 200)
+                self.assertEqual(self.audience(campaign), {lead: "review"})
+                card = next(c for c in self.state()["campaigns"] if c["id"] == campaign)
+                self.assertEqual((card["review"], card["dialing"]), (1, 0))
+                self.assertEqual(self.start(campaign, "again%d" % n).status_code, 200)
+                self.assertEqual(post.call_count, 1)
+        self.assertIn("cp.intent_review", [a["event"] for a in self.state()["audit"]])
+
+    def test_review_intent_can_still_complete(self, post):
+        post.side_effect = httpx.ReadTimeout("timeout")
+        campaign = self.campaign([self.lead_id])
+        self.start(campaign)
+        intent = post.call_args.kwargs["json"]["intent_id"]
+        self.assertEqual(self.deliver(self.event(direction="outbound", intent_id=intent)).status_code, 200)
+        self.assertEqual(self.audience(campaign), {self.lead_id: "done"})
+
+    def test_no_transaction_spans_the_http_call(self, post):
+        def free(*args, **kwargs):
+            # A write lock is free only if the app holds no open transaction during the request.
+            with sqlite3.connect(core.PATH, timeout=0) as db:
+                db.execute("BEGIN IMMEDIATE")
+                db.rollback()
+            return reply()
+        post.side_effect = free
+        campaign = self.campaign([self.lead_id, self.lead("Second", "l-2", phone=OTHER)])
+        self.assertEqual(self.start(campaign).status_code, 200)
+        self.assertEqual(post.call_count, 2)

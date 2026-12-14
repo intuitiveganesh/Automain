@@ -14,6 +14,7 @@ import business
 import automation
 import connectors
 import inbox
+import live
 import solutions
 
 
@@ -26,11 +27,13 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Your Brand", lifespan=lifespan, docs_url=None, redoc_url=None)
+# Signed server-to-server callbacks authenticate themselves instead of using the browser header check.
+SIGNED = {"/api/razorpay/webhook", "/api/control-plane/events"}
 
 
 @app.middleware("http")
 async def protect(request: Request, call_next):
-    if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path != "/api/razorpay/webhook":
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in SIGNED:
         # Custom header + no CORS. Reject cross-origin form posts too.
         if request.headers.get("x-voice-client") != "web" or request.headers.get("sec-fetch-site") == "cross-site":
             return JSONResponse({"detail": "Untrusted request"}, status_code=403)
@@ -73,5 +76,6 @@ app.include_router(connectors.router)
 app.include_router(solutions.router)
 app.include_router(inbox.router)
 app.include_router(automation.router)
+app.include_router(live.router)
 app.mount("/", StaticFiles(directory=core.ROOT / "static", html=True), name="web")
 
