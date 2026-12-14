@@ -111,9 +111,16 @@ def masked(number):
     return number[:3] + "•" * (len(number) - 7) + number[-4:] if number else None
 
 
+# A lead is do-not-contact if it is flagged, or if another lead in the workspace with the same number is:
+# a STOP belongs to the person's number, so a second lead for that number cannot be used to reach them.
+DNC_SQL = """EXISTS(SELECT 1 FROM do_not_contact d WHERE d.space=:space AND (d.lead=:lead OR d.lead IN (
+    SELECT o.lead FROM lead_phones o JOIN lead_phones p ON p.space=o.space AND p.phone=o.phone
+    WHERE p.space=:space AND p.lead=:lead)))"""
+
+
 def do_not_contact(db, space, lead):
     """The contact asked not to be contacted: no campaign calls and no WhatsApp, whatever their consent says."""
-    return db.execute("SELECT 1 FROM do_not_contact WHERE space=? AND lead=?", (space, lead)).fetchone() is not None
+    return bool(db.execute("SELECT " + DNC_SQL, {"space": space, "lead": lead}).fetchone()[0])
 
 
 def member(db, request, space, owner=False):

@@ -300,13 +300,14 @@ function editLead(id){
     const l=by(t.leads,id)||{version:0};
     const history=t.calls.filter(c=>c.lead===id);
     // The contact's own STOP reply can only be cleared by an owner, with evidence. Staff see it but cannot change it.
-    const stop=l.dnc&&l.dnc_by==='contact', locked=stop&&!owner();
+    const stop=l.dnc&&l.dnc_by==='contact', shared=l.dnc&&l.dnc_by==='number', locked=(stop&&!owner())||shared;
     panel(id?'Lead details':'New lead',field('Contact name','name',l.name)+field('Unique contact reference','reference',l.reference)+
         `<label>Phone · international format, e.g. +91 98765 43210<input name="phone" type="tel" maxlength="20" autocomplete="off" placeholder="${esc(l.phone||'No number saved')}"></label>`+
         (l.phone?check('Remove the saved number','clearphone',false):'')+
         area('Notes','note',l.note,false)+check('Opted in to outbound calls','voice',l.voice)+check('Opted in to WhatsApp','whatsapp',l.whatsapp)+
         (locked?'':check('Do not contact · no campaign calls or WhatsApp, whatever the opt-ins say','dnc',l.dnc))+
-        (l.dnc?info(stop?'Do not contact · Set by the contact’s STOP reply. '+(locked?'Only an owner can clear it.':'To clear it, untick it and record evidence of their renewed consent below.'):'Do not contact · Set by staff.',stop?'red':''):'')+
+        (shared?info('Do not contact · Another lead with this number asked not to be contacted. Clear it on that lead.','red'):
+         l.dnc?info(stop?'Do not contact · Set by the contact’s STOP reply. '+(locked?'Only an owner can clear it.':'To clear it, untick it and record evidence of their renewed consent below.'):'Do not contact · Set by staff.',stop?'red':''):'')+
         area('Opt-in evidence · source and date','evidence','',false)+info('Use fictional contacts. Record evidence when granting or changing consent, or when changing the number of an opted-in contact.')+
         (history.length?`<div class="cut"><h3>Call history</h3>${callRows(history)}</div>`:''),
         'Save lead',async x=>{

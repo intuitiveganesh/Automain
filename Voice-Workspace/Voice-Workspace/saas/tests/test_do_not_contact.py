@@ -106,3 +106,31 @@ class ContactStop(Base):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(self.state()["leads"][0]["dnc"], 0)
         self.assertIsNone(self.state()["leads"][0]["dnc_by"])
+
+
+class NumberLevel(Base):
+    """A STOP belongs to the person's number: another lead with the same number is blocked too."""
+
+    def test_second_lead_with_a_stopped_number_is_blocked(self):
+        number = "+910000088888"
+        first = self.client.post(self.url + "/leads", json=dict(name="First", reference="n-1", voice=True, whatsapp=True,
+                                 evidence="Practice form", phone=number)).json()["id"]
+        r = self.client.put(self.url + "/leads/" + first, json=dict(name="First", reference="n-1", voice=True,
+                            whatsapp=True, dnc=True, version=1))
+        self.assertEqual(r.status_code, 200, r.text)
+        second = self.client.post(self.url + "/leads", json=dict(name="Again", reference="n-2", voice=True, whatsapp=True,
+                                  evidence="New form", phone=number)).json()["id"]
+        lead = next(l for l in self.client.get(self.url).json()["leads"] if l["id"] == second)
+        self.assertEqual(lead["dnc"], 1)  # shown as do not contact
+        agent = self.client.get(self.url).json()["agents"][0]["id"]
+        body = dict(name="Batch", agent=agent, language="English", leads=[second])
+        self.assertEqual(self.client.post(self.url + "/campaigns", json=body, headers={"Idempotency-Key": "c"}).status_code, 403)
+        call = self.client.post(self.url + "/calls", json=dict(agent=agent, lead=second, outcome="Callback", language="English"),
+                                headers={"Idempotency-Key": "k"}).json()["id"]
+        actions = {j["action"] for j in self.client.get(self.url).json()["jobs"] if j["call"] == call}
+        self.assertNotIn("whatsapp", actions)
+        # Another workspace with the same number is not affected.
+        other = "/api/spaces/" + self.create("Other")
+        lead2 = self.client.post(other + "/leads", json=dict(name="Elsewhere", reference="n-1", voice=True, whatsapp=True,
+                                 evidence="Form", phone=number)).json()["id"]
+        self.assertEqual(next(l for l in self.client.get(other).json()["leads"] if l["id"] == lead2)["dnc"], 0)

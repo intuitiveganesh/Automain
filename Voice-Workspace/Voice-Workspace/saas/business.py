@@ -105,9 +105,10 @@ def snapshot(request: Request, space: str):
             "balance": billing.funds(db, space),
             "live_calls": live.enabled(space),
             "leads": [dict(l, phone=masked(l["phone"])) for l in rows(db, """SELECT l.*,p.phone,
-                          EXISTS(SELECT 1 FROM do_not_contact d WHERE d.space=l.space AND d.lead=l.id) dnc,
-                          (SELECT CASE WHEN d.actor IS NULL THEN 'contact' ELSE 'staff' END FROM do_not_contact d
-                           WHERE d.space=l.space AND d.lead=l.id) dnc_by
+                          EXISTS(SELECT 1 FROM do_not_contact d WHERE d.space=l.space AND (d.lead=l.id OR d.lead IN
+                            (SELECT o.lead FROM lead_phones o WHERE o.space=l.space AND o.phone=p.phone))) dnc,
+                          COALESCE((SELECT CASE WHEN d.actor IS NULL THEN 'contact' ELSE 'staff' END FROM do_not_contact d
+                           WHERE d.space=l.space AND d.lead=l.id), CASE WHEN p.phone IS NOT NULL THEN 'number' END) dnc_by
                           FROM leads l LEFT JOIN lead_phones p ON p.space=l.space AND p.lead=l.id
                           WHERE l.space=? ORDER BY l.updated DESC,l.rowid DESC""", space)],
             "tasks": rows(db, "SELECT * FROM tasks WHERE space=? ORDER BY closed,due", space),
