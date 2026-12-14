@@ -17,7 +17,6 @@
     ],
     "escalation": {"keywords": ["complaint", "refund", "प्रतिनिधी", "शिकायत"], "on_unanswered": false},
     "languages": ["English", "Marathi", "Hindi"],
-    "outcomes": ["Callback", "Booked", "Answered", "Escalated"],
-    "transfer": {"number": "+910000000777", "hours": {"start": 9, "end": 18}, "announce": true}
+    "outcomes": ["Callback", "Booked", "Answered", "Escalated"]
   }
 }
