@@ -49,14 +49,14 @@ try {
     async function settle(){
         for(let i=0;i<500&&app.busy();i++)await wait(10);
         assert(!app.busy());
-        for(const id of ['workspace','box','inboxtabs','inboxrows','reportrange','reportbody']){
+        for(const id of ['workspace','box','inboxtabs','inboxrows','reportrange','reportbody','quality']){
             for(const [,action] of (el(id).innerHTML??'').matchAll(/data-action="([^":]+).*?"/g)){
                 assert(Object.hasOwn(app.handlers,action),'Unknown action '+action);
             }
         }
     }
     async function click(action){
-        assert(['workspace','box','inboxtabs','inboxrows','reportrange','reportbody'].map(id=>el(id).innerHTML??'').join('').includes('data-action="'+action+'"'),action);
+        assert(['workspace','box','inboxtabs','inboxrows','reportrange','reportbody','quality'].map(id=>el(id).innerHTML??'').join('').includes('data-action="'+action+'"'),action);
         listener({target:{closest:()=>({dataset:{action}})}});
         await settle();
     }
@@ -199,9 +199,11 @@ try {
     const handed=app.state().calls[0].id;
     await sql("INSERT INTO live_calls VALUES(?,?,'sandbox','c_t1','outbound',strftime('%s'))",space,handed);
     await sql("INSERT INTO live_transfers VALUES(?,?,1,1,65)",space,handed);
+    await sql("INSERT INTO call_recordings VALUES(?,?,'sandbox/c_t1.wav',strftime('%s'))",space,handed);
     await click('go:2');
     await click('detail:'+handed);
     assert(el('box').innerHTML.includes('Transferred to staff (1:05)') && el('box').innerHTML.includes('Live call'));
+    assert(el('box').innerHTML.includes('Recording playback is not set up') && !el('box').innerHTML.includes('<audio'));  // no S3 in this run
     await sql("UPDATE live_transfers SET connected=0,seconds=0 WHERE call_id=?",handed);
     await click('close');
     await click('detail:'+handed);
@@ -243,6 +245,10 @@ try {
     assert(report().includes('Purchases') && report().includes('₹399'));  // owner: the paid pack
     assert(report().includes('&lt;Tamil&gt;') && !report().includes('<Tamil>'));
     assert(el('reportcsv').href.includes('/reports.csv?from='));
+    // Quality card (owners): answer rate, delay against the gate, and no provider cost or margin.
+    assert(el('quality').innerHTML.includes('Answer rate') && el('quality').innerHTML.includes('Go-live gate 900 ms') && !el('quality').innerHTML.includes('Cost per minute'));
+    await click('quality:30');
+    assert(el('quality').innerHTML.includes('aria-pressed="true" data-action="quality:30"') && el('quality').innerHTML.includes('last 30 days'));
     await click('range:30');
     assert(el('reportrange').innerHTML.includes('aria-pressed="true" data-action="range:30"'));
     el('repfrom').value='2026-01-01'; el('repto').value='2026-01-02';
@@ -291,6 +297,20 @@ try {
     await click('close');
     await click('go:7');
     await click('admin');
+    // Platform admin ops: no rates by default, the operator enters them; a low balance shows the banner.
+    assert(el('box').innerHTML.includes('Provider balances') && el('box').innerHTML.includes('No rate set') && !el('box').innerHTML.includes('Low provider balance'));
+    await click('opsrates');
+    assert(el('box').innerHTML.includes('Telephony · per second · millipaise<input name="telephony_second"'));
+    await send({telephony_second:'700',stt_second:'1.5'});
+    assert.equal(el('toast').textContent,'Invalid input');
+    await send({telephony_second:'700'});
+    assert.equal(el('toast').textContent,'Cost rates saved');
+    assert(el('box').innerHTML.includes('Scorecard · all workspaces') && el('box').innerHTML.includes('<span class="pill blue">700</span>'));
+    await click('opsbalance:telephony');
+    await send({rupees:'400'});
+    assert(el('box').innerHTML.includes('role="alert">Low provider balance: Telephony about ₹400'));
+    await click('opsdays:30');
+    assert(el('box').innerHTML.includes('aria-pressed="true" data-action="opsdays:30"') && el('box').innerHTML.includes('Price per minute · Pack'));
     await click('hold:'+app.state().workspace.id+':pause');
     await send({reason:'Practice suspension'});
     assert(app.state().workspace.held);

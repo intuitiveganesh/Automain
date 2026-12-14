@@ -242,14 +242,17 @@ def costs(request: Request):
 def set_rates(request: Request, data: Rates):
     with tx() as db:
         actor = operator(db, request)
+        current = {r["item"]: r["millipaise"] for r in rows(db, "SELECT item,millipaise FROM cost_rates")}
         for item, value in data.rates.items():
             require(value is None or 0 <= value <= 10**9, "Rates are whole millipaise, 0 to 1,000,000,000", 422)
+            if current.get(item) == value:
+                continue  # the form sends every item; only changes are written and audited
             if value is None:
                 db.execute("DELETE FROM cost_rates WHERE item=?", (item,))
             else:
                 db.execute("INSERT OR REPLACE INTO cost_rates VALUES(?,?,?)", (item, value, now()))
             audit(db, None, actor, "ops.rate", f"{item}={'none' if value is None else value}")
-        return {"saved": sorted(data.rates)}
+        return {"saved": len(data.rates)}
 
 
 @router.put("/api/operator/costs/balances/{provider}")

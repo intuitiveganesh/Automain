@@ -179,6 +179,7 @@ class Ops(Base):
         self.operator("PUT", "/costs/rates", {"rates": {"hosting": 1}}, status=422)
         self.operator("PUT", "/costs/balances/hosting", {"balance_paise": 1}, status=404)
         self.operator("PUT", "/costs/rates", {"rates": {"stt_second": 2}})
+        self.operator("PUT", "/costs/rates", {"rates": {"stt_second": 2, "llm_input_token": None}})  # no change
         events = self.sql("SELECT event,target FROM audit WHERE space IS NULL")
         self.assertEqual(events, [("ops.rate", "stt_second=2")])
 

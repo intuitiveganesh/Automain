@@ -357,13 +357,13 @@ function test(id){
         });
 }
 async function detail(id){
-    const c=await api(base()+'/calls/'+id),task=t.tasks.find(v=>v.call===id),a=c.snapshot;
+    const c=await api(base()+'/calls/'+id),task=t.tasks.find(v=>v.call===id),a=c.snapshot,rec=await recordingPlayer(c);
     panel('Call details',`<div class="row"><h2>${nameOf(c.lead)}</h2>${badge(c.outcome)}</div><p class="sub">${stamp(c.created)} · ${esc(c.language)} · ${dur(c.seconds)}</p>
         ${info(`<b>${esc(a.name)} · v${c.revision}</b><br>${c.live?'Live call · '+esc(c.live.direction)+' · Control Plane':'Practice · '+esc(a.provider)+(a.provider==='LiveKit'?' / Sarvam / '+esc(a.model):'')}`,c.live?'green':'')}
         ${c.simulation?info('Control Plane simulator · '+esc(c.simulation.state)+' · '+stamp(c.simulation.checked),'blue'):''}
         ${c.transfer?.attempted?info(c.transfer.connected?'Transferred to staff ('+dur(c.transfer.seconds)+')':'Transfer not answered',c.transfer.connected?'green':'amber'):''}
         ${c.insight?info(c.insight.reason?'Handed to a person · '+esc(c.insight.reason):c.insight.matched?'Approved answer · '+esc(c.insight.matched):'No approved answer matched · fallback used',c.insight.reason?'amber':'green'):''}
-        <h3>${c.live?'Transcript':'Sample transcript'}</h3>${c.transcript.map((v,i)=>{const caller=c.live?v.speaker==='caller':i===1;
+        ${rec}<h3>${c.live?'Transcript':'Sample transcript'}</h3>${c.transcript.map((v,i)=>{const caller=c.live?v.speaker==='caller':i===1;
             return `<div class="chat ${caller?'':'ai'}"><small>${caller?'Caller':'AI assistant'}</small>${esc(c.live?v.text:v)}</div>`}).join('')}
         ${task?btn(task.closed?'View completed task':'Manage follow-up','task:'+task.id,'primary',17):''}
         ${btn('Open lead','lead:'+c.lead,'',3)}
@@ -618,7 +618,8 @@ async function loadReports(moved){
     $('repfrom').value=r.range.from; $('repto').value=r.range.to;
     $('reportcsv').href=base()+'/reports.csv?'+query;
     $('reportnote').textContent=`${dayName(r.range.from)} – ${dayName(r.range.to)} ${r.range.to.slice(0,4)} · ${r.range.days} ${r.range.days===1?'day':'days'} · Asia/Kolkata`;
-    $('reportbody').innerHTML=reportBody(r);
+    $('reportbody').innerHTML=reportBody(r)+'<div id="quality"></div>';
+    await loadQuality();
     if(moved)$('reportrange').querySelector('[aria-pressed="true"]')?.focus();
 }
 function reportBody(r){
@@ -726,9 +727,78 @@ function chip(f){
     box.focus();
     return preview();
 }
+// --- W5 ops ---
+// Recording player, the owners' Quality card in Reports and the operator's costs, balances and margin.
+// Every number comes from the server; provider costs and margin are only ever fetched by operators.
+const opsItems={stt_second:'Speech to text · per second',llm_input_token:'Language model input · per token',llm_output_token:'Language model output · per token',
+    tts_character:'Text to speech · per character',telephony_second:'Telephony · per second',whatsapp_utility:'WhatsApp utility message · each',whatsapp_marketing:'WhatsApp marketing message · each'},
+    opsProviders={telephony:'Telephony',stt_tts:'Speech (STT and TTS)',llm:'Language model',whatsapp:'WhatsApp'},
+    perMinute=mp=>mp==null?'—':'₹'+(mp/100000).toFixed(2)+' / min', ms=v=>v==null?'—':v+' ms',
+    passPill=(v,ok)=>pill(ms(v),ok==null?'blue':ok?'green':'red'),
+    daysFilter=(label,action,current)=>`<div class="filter" role="group" aria-label="${label}">${[7,30,90].map(d=>
+        `<button type="button" class="${current===d?'primary':''}" aria-pressed="${current===d}" data-action="${action}:${d}">${d} days</button>`).join('')}</div>`;
+let qualityDays=7,opsDays=7,opsCosts;
+async function recordingPlayer(c){
+    if(!c.live)return '';
+    try{
+        const r=await api(base()+'/calls/'+c.id+'/recording');
+        return `<div><h3>Recording</h3><audio controls preload="none" src="${esc(r.url)}" aria-label="Call recording"></audio><p class="tiny">Link valid until ${stamp(r.expires)}</p></div>`;
+    }catch(error){return error.status===409?'<p class="tiny">Recording playback is not set up on this server.</p>':''}
+}
+function delayRows(d){
+    return item('Reply delay, typical (p50)',`Go-live gate ${d.gate.p50_ms} ms · measured on ${d.calls} calls`,passPill(d.p50_ms,d.p50_pass))+
+        item('Reply delay, slow turns (p95)',`Go-live gate ${d.gate.p95_ms} ms`,passPill(d.p95_ms,d.p95_pass))+
+        item('Reply delay gate',d.pass==null?'No live calls with timing yet':d.pass?'Both limits met':'Above the go-live target',pill(d.pass==null?'Not measured':d.pass?'Pass':'Fail',d.pass==null?'blue':d.pass?'green':'red'));
+}
+function qualityRows(q){
+    const l=q.live,tried=l.outbound+l.unreached;
+    return item('Answer rate',`${l.outbound} answered of ${tried} outbound attempts`,pill(pct(l.answer_rate)))+
+        item('Live calls',`${l.inbound} inbound · ${l.outbound} outbound`,pill(l.calls))+
+        item('Practice calls','Test calls in the app, not counted above',pill(q.practice.calls))+delayRows(q.delay);
+}
+async function loadQuality(){
+    if(!owner()||!$('quality'))return;
+    const q=await api(base()+'/scorecard?days='+qualityDays), l=q.live;
+    $('quality').innerHTML=`<div class="card inner sp"><h2>Quality</h2><p class="sub">Live calls in the last ${q.days} days · practice calls listed separately</p>
+        ${daysFilter('Quality period','quality',qualityDays)}${qualityRows(q)}<h3 class="sm">Live call outcomes</h3>
+        ${hbars(Object.entries(l.outcomes).map(([name,calls])=>({name,calls})),l.calls)}</div>`;
+}
+async function opsAdmin(){
+    const [c,s]=await Promise.all([api('/api/operator/costs'),api('/api/operator/scorecard?days='+opsDays)]), m=s.money;
+    opsCosts=c;
+    const low=c.balances.filter(b=>b.low), bal=Object.fromEntries(c.balances.map(b=>[b.provider,b]));
+    const banner=low.length?`<div class="notice" role="alert">Low provider balance: ${low.map(b=>esc(opsProviders[b.provider])+' about '+money(b.estimate_paise)).join(', ')}. Below the ${money(c.alert_paise)} alert. Top up before calls start failing.</div>`:'';
+    return {banner,body:`<h3>Provider balances</h3><p class="sub">Estimate: the balance you recorded less ledger costs since then. Unpriced usage is not included.</p>
+        ${c.providers.map(p=>{const b=bal[p];return item(opsProviders[p],b?`${money(b.balance_paise)} recorded ${stamp(b.set_at)} · estimate ${money(b.estimate_paise)}`:'Not recorded',
+            (b?pill(b.low?'Low':'OK',b.low?'red':'green'):'')+btn('Record balance','opsbalance:'+p))}).join('')}
+        <h3>Cost rates</h3><p class="sub">Millipaise per unit (1,000 millipaise = 1 paisa). Calls using an item with no rate count as unpriced.</p>
+        ${c.rates.map(r=>item(opsItems[r.item],r.updated?'Updated '+stamp(r.updated):'No rate set',pill(r.millipaise==null?'None':r.millipaise.toLocaleString('en-IN'),r.millipaise==null?'amber':'blue'))).join('')}
+        ${btn('Edit cost rates','opsrates')}
+        <h3>Scorecard · all workspaces</h3>${daysFilter('Scorecard period','opsdays',opsDays)}${qualityRows(s)}
+        ${item('Cost per minute',`Ledger ${money(m.cost_millipaise/1000)} over ${dur(m.billed_seconds)} billed min`,pill(perMinute(m.cost_millipaise_per_minute)))}
+        ${item('Unpriced calls','Usage with no cost rate, so the cost above is low',pill(m.unpriced_calls,m.unpriced_calls?'amber':'green'))}
+        ${m.plans.map(p=>item('Price per minute · '+p.plan,`${p.orders} paid orders · margin ${perMinute(p.margin_millipaise_per_minute)}`,pill(perMinute(p.price_millipaise_per_minute)))).join('')||'<p class="sub">No paid orders in this period.</p>'}
+        ${s.workspaces.map(w=>item(w.name,`${w.live.calls} live calls · answer rate ${pct(w.live.answer_rate)} · ${w.money.unpriced_calls} unpriced`,pill(perMinute(w.money.cost_millipaise_per_minute)))).join('')}`};
+}
+const opsHandlers={
+    quality:d=>{qualityDays=+d;return loadQuality()},
+    opsdays:d=>{opsDays=+d;return admin()},
+    opsrates:()=>panel('Cost rates',info('Rates are money: enter them from the provider’s current price list. Leave a box empty to remove a rate.','amber')+
+        opsCosts.rates.map(r=>`<label>${opsItems[r.item]} · millipaise<input name="${r.item}" type="number" min="0" step="1" inputmode="numeric" value="${r.millipaise??''}"></label>`).join(''),
+        'Save rates',async x=>{
+            await api('/api/operator/costs/rates','PUT',{rates:Object.fromEntries(opsCosts.rates.map(r=>[r.item,(x[r.item]??'')===''?null:Number(x[r.item])]))});
+            await admin(); notify('Cost rates saved');
+        }),
+    opsbalance:p=>panel('Record balance · '+esc(opsProviders[p]),info('Enter the balance shown in the provider’s console now, after any top-up.')+
+        '<label>Balance in rupees<input name="rupees" type="number" min="0" step="0.01" required inputmode="decimal"></label>','Save balance',async x=>{
+            await api('/api/operator/costs/balances/'+p,'PUT',{balance_paise:Math.round(Number(x.rupees)*100)});
+            await admin(); notify('Balance recorded');
+        })
+};
+// --- end W5 ---
 // Explicit handler map keeps user content out of executable code.
 const handlers={
-    admin,hold,
+    admin,hold,...opsHandlers,
     close,login:()=>login(),signup:()=>login(true),forgot,mfaOn,devices,
     mfaOff:()=>panel('Turn off two-factor sign-in',info('Your account will need only a password. Your other sessions will be signed out.','amber')+codeField(),'Turn off',async x=>{
         await api('/api/mfa/disable','POST',x); account=await api('/api/me'); await refresh(7,'Two-factor sign-in is off');
@@ -790,10 +860,10 @@ safely(async()=>{
 
 
 async function admin(){
-    const all=await api('/api/operator');
-    panel('Platform admin',info('Service status only. A platform hold blocks practice calls and staging dispatch independently of business settings.')+
+    const all=await api('/api/operator'),ops=await opsAdmin();
+    panel('Platform admin',ops.banner+info('Service status only. A platform hold blocks practice calls and staging dispatch independently of business settings.')+
         all.map(s=>item(s.name,`${s.members} members · ${s.calls} calls · ${s.errors} failed actions${s.paused?' · owner paused':''}`,
-            btn(s.held?'Restore':'Suspend','hold:'+s.id+':'+(s.held?'restore':'pause')))).join(''));
+            btn(s.held?'Restore':'Suspend','hold:'+s.id+':'+(s.held?'restore':'pause')))).join('')+ops.body);
 }
 function hold(id,action){
     panel(action==='pause'?'Suspend practice':'Restore practice',field('Reason for the audit log','reason'),'Confirm',async x=>{
