@@ -97,7 +97,9 @@ function login(newUser=false){
 async function boot(target=sid){
     account=await api('/api/me');
     if(!account)return;
+    const before=sid;
     sid=by(account.spaces,target)?.id||account.spaces[0]?.id;
+    if(sid!==before) view={tab:'open',owner:'',language:'',q:''};
     if(!sid){
         t=null;access(`<h1>Set up your workspace</h1><p class="sub">Choose a business name and a trial plan. You can invite staff after setup.</p>
             ${btn('Create workspace','newSpace','primary',11)}${btn('Join with invitation','join')}${btn('Sign out','logout','link')}`);
@@ -179,7 +181,9 @@ function tasksHTML(list){
     }).join('')||empty('No follow-ups here yet.');
 }
 function editTask(id){
-    const task=by(t.tasks,id), inputTime=new Date((task.due+19800)*1000).toISOString().slice(0,16);
+    const task=(page===8&&by(inboxData.rows,id))||by(t.tasks,id);
+    if(!task)throw Error('This follow-up changed. Refresh and try again.');
+    const inputTime=new Date((task.due+19800)*1000).toISOString().slice(0,16);
     panel('Follow-up',`<div class="line">${btn('View conversation','detail:'+task.call,'link',2)}${btn('Message draft','draft:'+id,'link',18)}</div>`+field('Next action','note',task.note)+
         sel('Owner','owner',t.members.map(u=>u.name),t.members.findIndex(u=>u.id===task.owner))+
         field('Due in India','due',inputTime,'datetime-local')+check('Completed','closed',task.closed),
@@ -412,7 +416,7 @@ function solution(){
         });
 }
 // Follow-up inbox. Filters run on the server so the CSV export matches the list.
-let view={tab:'open',owner:'',language:'',q:''},inboxData={rows:[],counts:{open:0,priority:0,resolved:0}},searchTimer;
+let view={tab:'open',owner:'',language:'',q:''},inboxData={rows:[],counts:{open:0,priority:0,resolved:0}},searchTimer,inboxLoads=0;
 const tabs={open:'Open',priority:'Priority',resolved:'Resolved'};
 function inboxQuery(){
     const p=new URLSearchParams({state:view.tab==='resolved'?'resolved':'open',priority:view.tab==='priority'?'1':'0'});
@@ -420,6 +424,8 @@ function inboxQuery(){
     return p.toString();
 }
 function inbox(){
+    if(!by(t.members,view.owner)) view.owner='';
+    if(!languages().includes(view.language)) view.language='';
     const opt=(list,v,all)=>`<option value="">${all}</option>`+list.map(([id,n])=>`<option value="${esc(id)}" ${v===id?'selected':''}>${esc(n)}</option>`).join('');
     return head('Inbox','Follow-ups from every call · due times in IST',`<a class="link" id="inboxcsv" href="${base()}/inbox.csv?${inboxQuery()}" download>Export CSV</a>`)+
         `<div class="filter" id="inboxtabs"></div><div class="filter">
@@ -434,12 +440,13 @@ function inboxRows(){
     )).join('')||empty(view.tab==='resolved'?'No resolved follow-ups match.':'Nothing waiting here. New follow-ups appear after each call.');
 }
 async function loadInbox(){
-    inboxData=await api(base()+'/inbox?'+inboxQuery());
-    if(page!==8)return;
+    const query=inboxQuery(), mine=++inboxLoads, data=await api(base()+'/inbox?'+query);
+    if(mine!==inboxLoads||page!==8)return;  // a newer filter change has its own load
+    inboxData=data;
     $('inboxtabs').innerHTML=Object.entries(tabs).map(([k,n])=>btn(n+' '+pill(inboxData.counts[k],k==='priority'?'red':''),'tab:'+k,view.tab===k?'primary':'')).join('');
     $('inboxrows').innerHTML=inboxRows();
-    $('inboxcsv').href=base()+'/inbox.csv?'+inboxQuery();
-    const update=(k,v)=>{view[k]=v;safely(loadInbox)};
+    $('inboxcsv').href=base()+'/inbox.csv?'+query;
+    const update=(k,v)=>{view[k]=v;return loadInbox().catch(error=>notify(error.message))};
     $('inboxowner').onchange=e=>update('owner',e.target.value);
     $('inboxlanguage').onchange=e=>update('language',e.target.value);
     $('inboxq').oninput=e=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>update('q',e.target.value.trim()),250)};

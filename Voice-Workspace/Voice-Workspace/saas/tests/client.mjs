@@ -109,10 +109,27 @@ try {
     assert(el('box').innerHTML.includes('Nothing is sent'));
     await click('copy');
     await click('close');
+    // A filter value that is not an option here is dropped on render, so rows are not hidden.
+    await el('inboxowner').onchange({target:{value:'nobody'}});
+    assert(!el('inboxrows').innerHTML.includes('&lt;Sample&gt;'));
+    await click('go:8');
+    assert(el('inboxrows').innerHTML.includes('&lt;Sample&gt;'));
+    // Overlapping filter changes: the latest wins and the CSV link matches it.
+    await Promise.all([el('inboxowner').onchange({target:{value:'nobody'}}),el('inboxowner').onchange({target:{value:''}})]);
+    assert(el('inboxrows').innerHTML.includes('&lt;Sample&gt;') && !el('inboxcsv').href.includes('owner='));
+    // A follow-up created after the page loaded opens from the inbox.
+    await fetch('/api/spaces/'+app.state().workspace.id+'/calls',{method:'POST',body:JSON.stringify({agent:app.state().agents[0].id,
+        lead:app.state().leads[0].id,language:'English',outcome:'Escalated'}),headers:{'Content-Type':'application/json','X-Voice-Client':'web','Idempotency-Key':'late'}});
+    await click('tab:open');
+    const fresh=[...el('inboxrows').innerHTML.matchAll(/data-action="task:([0-9a-f]+)"/g)].map(m=>m[1]).find(id=>!by(app.state().tasks,id));
+    assert(fresh);
+    await click('task:'+fresh);
+    assert(el('box').innerHTML.includes('Follow-up'));
+    await click('close');
     await click('go:5');
     const job=app.state().jobs[0].id;
     for(const action of ['fail','ok']){await click('job:'+job);await click('deliver:'+job+':'+action)}
-    assert.equal(app.state().jobs[0].status,'delivered');
+    assert.equal(by(app.state().jobs,job).status,'delivered');
     await click('rule');
     await click('chip:name');
     await send({name:'Callback note',outcome:'1',action:'0',template:'Hi {name}, we will call back.',delay:'10',active:'on'});
@@ -122,7 +139,7 @@ try {
     await click('buy:Pack');
     await send();
     await click('pay:'+app.state().orders[0].id+':ok');
-    assert.equal(app.state().balance.remaining,17727);
+    assert.equal(app.state().balance.remaining,17636);
     await click('go:6');
     await click('go:7');
     await click('solution');
@@ -151,7 +168,7 @@ try {
     await click('spaces');
     await click('logout');
     await send({email:'owner@example.test',password});
-    assert.equal(app.state().balance.remaining,17727);
+    assert.equal(app.state().balance.remaining,17636);
     console.log('All eight views, forms, campaign, task, job retry, payment and session persistence passed');
 }finally{
     if(server.exitCode===null&&server.pid){const finished=once(server,'exit'); server.kill(); await finished}
