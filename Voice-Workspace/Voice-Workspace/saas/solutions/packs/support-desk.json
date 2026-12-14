@@ -13,11 +13,14 @@
      "answer": "I will pass this to our support team, who will update you."}
   ],
   "prompts": {
-    "English": {"Order status": "Where is my order?", "Complaint": "The product I received is damaged.",
+    "English": {"Opted out": "Please do not call me again. I will contact you if I need help.", "Data deletion": "Please delete my details from your support records.",
+                "Order status": "Where is my order?", "Complaint": "The product I received is damaged.",
                 "Refund request": "I want a refund for my order."},
-    "Hindi": {"Order status": "मेरा ऑर्डर कहाँ तक पहुँचा?", "Complaint": "मुझे जो सामान मिला वह टूटा हुआ है।",
+    "Hindi": {"Opted out": "कृपया मुझे दोबारा फोन मत कीजिए। ज़रूरत होगी तो मैं खुद संपर्क करूँगा।", "Data deletion": "कृपया अपने सपोर्ट रिकॉर्ड से मेरी जानकारी हटा दीजिए।",
+              "Order status": "मेरा ऑर्डर कहाँ तक पहुँचा?", "Complaint": "मुझे जो सामान मिला वह टूटा हुआ है।",
               "Refund request": "मुझे अपने ऑर्डर का रिफंड चाहिए।"},
-    "Marathi": {"Order status": "माझी ऑर्डर कुठपर्यंत आली आहे?", "Complaint": "मला मिळालेली वस्तू खराब आहे.",
+    "Marathi": {"Opted out": "कृपया मला पुन्हा फोन करू नका. गरज लागल्यास मी स्वतः संपर्क करेन.", "Data deletion": "कृपया तुमच्या सपोर्ट नोंदींमधून माझी माहिती काढून टाका.",
+                "Order status": "माझी ऑर्डर कुठपर्यंत आली आहे?", "Complaint": "मला मिळालेली वस्तू खराब आहे.",
                 "Refund request": "मला माझ्या ऑर्डरचा रिफंड हवा आहे."}
   },
   "sample_leads": [
