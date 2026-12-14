@@ -4,7 +4,7 @@
   "description": "Appointments, reschedules and report enquiries for a clinic or dental practice. Medical questions go to staff.",
   "outcomes": {
     "Rescheduled": {"next": "Confirm the new appointment slot", "due": 3600, "priority": false},
-    "Report ready": {"next": "Share report collection details", "due": 7200, "priority": false},
+    "Report enquiry": {"next": "Check report status and update the patient", "due": 7200, "priority": false},
     "Urgent symptoms": {"next": "Doctor or nurse to call back now", "due": 0, "priority": true}
   },
   "templates": [
@@ -13,11 +13,11 @@
      "answer": "The front desk will confirm this for you. For a medical emergency, please call 112 or go to the nearest hospital."}
   ],
   "prompts": {
-    "English": {"Rescheduled": "Can I move my appointment to another day?", "Report ready": "Are my test reports ready?",
+    "English": {"Rescheduled": "Can I move my appointment to another day?", "Report enquiry": "Are my test reports ready?",
                 "Urgent symptoms": "My fever is not going down and I need to speak to the doctor."},
-    "Hindi": {"Rescheduled": "क्या मैं अपना अपॉइंटमेंट किसी और दिन कर सकता हूँ?", "Report ready": "क्या मेरी जाँच की रिपोर्ट तैयार है?",
+    "Hindi": {"Rescheduled": "क्या मैं अपना अपॉइंटमेंट किसी और दिन कर सकता हूँ?", "Report enquiry": "क्या मेरी जाँच की रिपोर्ट तैयार है?",
               "Urgent symptoms": "मेरा बुखार कम नहीं हो रहा, डॉक्टर से बात करनी है।"},
-    "Marathi": {"Rescheduled": "माझी अपॉइंटमेंट दुसऱ्या कोणत्या दिवशी हलवता येईल का?", "Report ready": "माझे तपासणी अहवाल तयार आहेत का?",
+    "Marathi": {"Rescheduled": "माझी अपॉइंटमेंट दुसऱ्या कोणत्या दिवशी हलवता येईल का?", "Report enquiry": "माझे तपासणी अहवाल तयार आहेत का?",
                 "Urgent symptoms": "माझा ताप कमी होत नाही, डॉक्टरांशी बोलायचे आहे."}
   },
   "sample_leads": [
