@@ -487,6 +487,12 @@ class Unreached(Live):
         for bad in ("299", "abc", "-5", "1e3"):
             os.environ["VOICE_CP_DIAL_TIMEOUT"] = bad
             self.assertFalse(self.state()["live_calls"], bad)
+        os.environ["VOICE_CP_DIAL_TIMEOUT"] = "1800"
+        for bad in ("299", "abc", "-5", "1e3"):
+            os.environ["VOICE_CP_HOLD_MAX"] = bad
+            self.assertFalse(self.state()["live_calls"], "hold " + bad)
+        os.environ["VOICE_CP_HOLD_MAX"] = "7200"
+        self.assertTrue(self.state()["live_calls"])
         os.environ["VOICE_CP_DIAL_TIMEOUT"] = "600"
         self.assertTrue(self.state()["live_calls"])
 
