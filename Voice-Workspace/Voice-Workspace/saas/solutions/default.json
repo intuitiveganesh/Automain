@@ -9,7 +9,9 @@
   "actions": {
     "whatsapp": "WhatsApp confirmation",
     "sheets": "Google Sheets row",
-    "crm": "CRM / HubSpot sync"
+    "crm": "CRM / HubSpot sync",
+    "calendar": "Calendar booking",
+    "email": "Staff email"
   },
   "plans": {
     "Reception": {"paise": 149900, "seconds": 6000, "days": 30, "kind": "base"},
