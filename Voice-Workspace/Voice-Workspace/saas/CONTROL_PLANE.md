@@ -188,7 +188,7 @@ sig = "sha256=" + hmac.new(secret.encode(), (ts + ".GET " + path + "?" + query).
 # GET {app}{path}?{query} with headers X-Voice-Time: ts, X-Voice-Signature: sig
 ```
 
-`query` is exactly what is sent after `?`, and it must be `stage=live` or `stage=draft` and nothing else (422). The signature binds the method, path and query, so a signature for one agent or stage does not fetch another. The reply is the `voice.profile/1` JSON from [ARCHITECTURE-R4.md](ARCHITECTURE-R4.md), as stored. 401 for a bad or stale signature; 404 when live calling is off, when the agent is not in `VOICE_CP_SPACE`, or when that stage has no profile. The staff number is never in the profile.
+`query` is exactly what is sent after `?`, and it must be `stage=live` or `stage=draft` and nothing else (422). The signature binds the method, path and query, so a signature for one agent or stage does not fetch another. Sign the plain path exactly as above, with no percent-encoding. The reply is the `voice.profile/1` JSON from [ARCHITECTURE-R4.md](ARCHITECTURE-R4.md), as stored. 401 for a bad or stale signature; 404 when live calling is off, when the agent is not in `VOICE_CP_SPACE`, or when that stage has no profile. The staff number is never in the profile.
 
 ## Tool gateway (Control Plane → app)
 
@@ -202,7 +202,7 @@ sig = "sha256=" + hmac.new(secret.encode(), (ts + ".GET " + path + "?" + query).
 
 | Field | Rule |
 |---|---|
-| `id` | Tool call ID, `[A-Za-z0-9_-]{1,100}`. A repeated ID returns the stored reply and changes nothing. The ID is stored in the same transaction as the tool's effect, so a call that failed can be sent again. |
+| `id` | Tool call ID, `[A-Za-z0-9_-]{1,100}`, **unique across all calls**, not numbered per call (for example the call ID plus a counter). A repeated ID returns the stored reply and changes nothing. The ID is stored in the same transaction as the tool's effect, so a call that failed can be sent again. |
 | `version` | `1` |
 | `tenant` | Must equal `VOICE_CP_TENANT` (403 otherwise) |
 | `call_id` | Remote call ID, `c_[a-zA-Z0-9_-]{1,96}` |
