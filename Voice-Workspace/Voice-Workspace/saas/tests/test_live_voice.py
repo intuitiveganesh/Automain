@@ -320,3 +320,45 @@ class Outbound(Live):
         campaign = self.campaign([self.lead_id, self.lead("Second", "l-2", phone=OTHER)])
         self.assertEqual(self.start(campaign).status_code, 200)
         self.assertEqual(post.call_count, 2)
+
+    def test_each_intent_rechecks_just_before_dialling(self, post):
+        """A pause, cancel or do-not-contact request made while a batch is dialling stops the remaining calls."""
+        second = self.lead("Second", "l-2", phone=OTHER)
+        leads = {NUMBER: (self.lead_id, "Sample", "l-1"), OTHER: (second, "Second", "l-2")}
+
+        def flag_dnc(lead, campaign):
+            ident, name, ref = lead
+            version = self.query("SELECT version FROM leads WHERE id=?", ident)[0]["version"]
+            self.client.put(self.url + "/leads/" + ident, json=dict(name=name, reference=ref, voice=True,
+                            whatsapp=False, dnc=True, version=version))
+
+        cases = {
+            "do_not_contact": flag_dnc,
+            "paused": lambda lead, campaign: self.client.put(self.url + "/settings", json={"actions": [], "paused": True}),
+            "campaign_stopped": lambda lead, campaign: self.client.post(
+                self.url + "/campaigns/" + campaign + "/cancel", headers={"Idempotency-Key": "cancel" + campaign}),
+        }
+        for n, (reason, stop) in enumerate(cases.items()):
+            post.reset_mock()
+            campaign = self.campaign([self.lead_id, second], key="c%d" % n)
+            waiting = {}
+
+            def side_effect(*args, **kwargs):
+                # The dialling order is not fixed, so stop whichever lead has not been called yet.
+                if post.call_count == 1:
+                    waiting["number"] = OTHER if kwargs["json"]["to"] == NUMBER else NUMBER
+                    stop(leads[waiting["number"]], campaign)
+                return reply(ACCEPTED | {"call_id": "c_live%d%d" % (n, post.call_count)})
+
+            post.side_effect = side_effect
+            self.assertEqual(self.start(campaign, key="r%d" % n).status_code, 200)
+            self.assertEqual(len(post.call_args_list), 1, reason)
+            stopped = leads[waiting["number"]][0]
+            row = self.query("SELECT state,reason FROM live_audience WHERE campaign=? AND lead=?", campaign, stopped)
+            self.assertEqual(row, [{"state": "excluded", "reason": reason}])
+            self.assertEqual(self.audience(campaign)[stopped], "excluded")
+            # Undo for the next case.
+            self.client.put(self.url + "/settings", json={"actions": [], "paused": False})
+            with core.tx() as db:
+                db.execute("DELETE FROM do_not_contact")
+                db.execute("UPDATE live_audience SET state='done'")

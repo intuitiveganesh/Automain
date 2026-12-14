@@ -204,6 +204,38 @@ def prepare(db, space, campaign):
     return intents
 
 
+def stop_reason(db, space, campaign, item):
+    """Why this intent must not be dialled now, or None. Run just before each call: the batch can take a while."""
+    if db.execute("SELECT 1 FROM holds WHERE space=?", (space,)).fetchone() or one(db, "SELECT paused FROM spaces WHERE id=?", space)["paused"]:
+        return "paused"
+    if record(db, "campaigns", space, campaign)["status"] != "running":
+        return "campaign_stopped"
+    if not record(db, "leads", space, item["lead"])["voice"]:
+        return "no_opt_in"
+    if do_not_contact(db, space, item["lead"]):
+        return "do_not_contact"
+    if phone(db, space, item["lead"]) != item["to"]:
+        return "phone_changed"
+    try:
+        solutions.check_calling_hours(solutions.resolve(db, space), now())
+    except HTTPException:
+        return "outside_hours"
+    return None
+
+
+def recheck(space, campaign, item):
+    """Short transaction before each call; it commits before the HTTP request. Excludes the lead if it must stop."""
+    with tx() as db:
+        reason = stop_reason(db, space, campaign, item)
+        if reason and db.execute("""UPDATE live_audience SET state='excluded',reason=?,updated=? WHERE space=?
+                                    AND intent=? AND state='dialing' AND remote IS NULL""",
+                                 (reason, now(), space, item["intent"])).rowcount:
+            db.execute("UPDATE audience SET state='excluded' WHERE space=? AND campaign=? AND lead=?",
+                       (space, campaign, item["lead"]))
+            audit(db, space, ACTOR, "cp.intent_stopped", item["intent"] + "/" + reason)
+    return reason
+
+
 def send(space, campaign, intents):
     """Post each intent with no transaction open. Anything but a clear acceptance goes to review: the call may
     have been placed, so it is never sent again automatically."""
@@ -213,6 +245,8 @@ def send(space, campaign, intents):
     with tx(False) as db:
         language = record(db, "campaigns", space, campaign)["language"]
     for item in intents:
+        if reason := recheck(space, campaign, item):
+            continue
         body = {"tenant": tenant, "direction": "outbound", "channel": "pstn", "to": item["to"], "test": False,
                 "owner_approved": True, "reason": "campaign", "profile": profile, "language": language,
                 "intent_id": item["intent"], "idempotency_key": f"voice:{space}:{campaign}:{item['lead']}"}
