@@ -14,6 +14,7 @@ Everything is off unless all of these are set. If any is missing or invalid, cam
 | `VOICE_CP_URL` | Service root, fixed `https://` URL with no credentials, query or fragment |
 | `VOICE_CP_SECRET` | At least 16 characters. Used as the Bearer key for intents and as the HMAC key for events. |
 | `VOICE_CP_PROFILE` | Optional, default `assistant@draft`. Must match `[a-zA-Z0-9_-]{1,64}@draft`, the same rule as the simulator. |
+| `VOICE_CP_DIAL_TIMEOUT` | Optional, default `1800`. Whole seconds, at least 300, that an audience row may stay `dialing` with no event. |
 
 Settings shows "Live calling: On" only when the workspace is bound and the flag is set.
 
@@ -41,7 +42,7 @@ Settings shows "Live calling: On" only when the workspace is bound and the flag 
 - `idempotency_key` is stable per campaign and lead. The Control Plane must return the original call for a repeated key and never dial twice.
 - `intent_id` is 24 lowercase hex characters. The completion event must send it back.
 - **Accepted** means HTTP 2xx and a JSON object with `tenant_id` equal to the tenant, `test` exactly `false`, `channel` equal to `"pstn"`, `call_id` matching `c_[a-zA-Z0-9_-]{1,96}` and `state` matching `[a-zA-Z0-9_.-]{1,48}`. The app stores `call_id` on the audience row.
-- **Anything else** (timeout, network error, non-2xx, a different body) puts the audience row in `review`. The app never retries it, because the call may have been placed. An operator checks the Control Plane by `idempotency_key` before doing anything.
+- **Anything else** (timeout, network error, non-2xx, a different body) puts the audience row in `review`. The app never retries it, because the call may have been placed. An operator checks the Control Plane by `idempotency_key` before doing anything. Then the workspace owner settles the row under Campaigns → Resolve (`POST /api/spaces/{space}/campaigns/{campaign}/review/{lead}` with `{"resolution": "called"}` or `"not_called"`, owner only, `Idempotency-Key` required, audited): **Mark called** makes it `done` with no call recorded and nothing billed; **Mark not called** makes it `excluded` with reason `owner_resolved`. Nothing is dialled again. Repeating the same answer changes nothing; a different answer, or a row not in review, gets 409. A later `call.completed` for an owner-resolved row is still recorded and billed.
 - No database transaction is open during the HTTP call. Rows are marked `dialing` and committed first. A row left in `dialing` with no `call_id`, for example after a crash, is also reconciliation work.
 
 ### Checks before each intent
@@ -54,7 +55,7 @@ Each lead must pass all of these. The first four are checked for the whole batch
 4. The lead has voice opt-in, has no do-not-contact flag and has a phone number. A lead that fails is marked `excluded` with reason `no_opt_in`, `do_not_contact` or `no_phone`.
 5. The balance covers one minute for this call and one minute for each call already dialing in the workspace. If even the first lead is not covered, the run returns 402 and nothing changes. Otherwise the remaining leads stay queued.
 
-The audience row stays `dialing` until its completion event arrives.
+The audience row stays `dialing` until a `call.completed` or `call.failed` event arrives, or until the dial timeout (below).
 
 ## Inbound: signed events (Control Plane → app)
 
@@ -92,7 +93,7 @@ The app rejects a body over 256 KB with 413. A bad or stale signature gets 401, 
 |---|---|
 | `id` | Event ID, `[A-Za-z0-9_-]{1,100}`, unique for every event |
 | `version` | `1` |
-| `type` | `call.completed` is processed. Any other type is recorded and answered with `{"ignored": true}`. |
+| `type` | `call.completed` and `call.failed` (below) are processed. Any other type is recorded and answered with `{"ignored": true}`. |
 | `call_id` | Remote call ID, `c_[a-zA-Z0-9_-]{1,96}` |
 | `tenant` | Must equal `VOICE_CP_TENANT` |
 | `direction` | `inbound` or `outbound` |
@@ -123,8 +124,35 @@ There are no other fields, including at the top level. In particular the payload
 
 n8n deliveries for live calls carry `"practice": false`.
 
+### Unanswered calls: `call.failed`
+
+Sent once for a campaign intent whose call never connected. Same endpoint, headers, signature, time window, body limit and event-ID replay protection as `call.completed`.
+
+```json
+{
+  "id": "evt_02",
+  "version": 1,
+  "type": "call.failed",
+  "data": {"call_id": "c_abc123", "tenant": "sandbox", "intent_id": "5f0c1a2b3c4d5e6f7a8b9c0d", "reason": "no_answer"}
+}
+```
+
+| Field | Rule |
+|---|---|
+| `call_id` | Remote call ID, as above. It must match the `call_id` the intent was accepted with, if any (409 otherwise). |
+| `tenant` | Must equal `VOICE_CP_TENANT` (403 otherwise) |
+| `intent_id` | Required. The intent's ID; an unknown intent gets 422. |
+| `reason` | `no_answer`, `busy`, `failed` or `cancelled` |
+
+No other fields. The app marks the audience row `unreached` with the reason, records **no** call, debits nothing and closes a running campaign when nothing is queued or dialing. The reply is `{"received": id, "intent": intent_id, "reason": reason}`. A second `call.failed` for an intent that is already unreached, under a new event ID, returns the stored reason with `"duplicate": true` and changes nothing. A `call.failed` for an intent that already completed gets 409.
+
+### Dial timeout
+
+When a campaign runs and when the workspace snapshot loads, rows still `dialing` more than `VOICE_CP_DIAL_TIMEOUT` seconds after their last update become `unreached` with reason `timeout` and stop holding balance. A later `call.failed` replaces `timeout` with the real reason.
+
+A `call.completed` that arrives for an `unreached` row (timed out or failed) is still recorded and billed, because the call happened, and the row becomes `done`.
+
 ## Not covered yet
 
-- Unanswered, busy or failed outbound calls. There is no `call.failed` event, so such rows stay `dialing`.
 - Cancelling dialing calls when a campaign is paused or cancelled.
 - Recordings, real-time status and per-call reservations on the Control Plane side.

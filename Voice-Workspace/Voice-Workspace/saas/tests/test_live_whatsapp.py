@@ -1,9 +1,11 @@
 """Live WhatsApp through Meta's Cloud API. Every outbound request is mocked; no network is used."""
 import hashlib
 import hmac
+import io
 import json
 import os
 import secrets
+import signal
 import sqlite3
 from unittest.mock import patch
 
@@ -327,6 +329,15 @@ class Webhook(LiveBase):
         self.assertEqual({a["actor"] for a in events}, {"whatsapp"})
         self.assertNotIn("0000012345", json.dumps(self.state()["audit"]))
 
+    def test_stop_replaces_a_flag_staff_set(self):
+        self.client.put(self.url + "/leads/" + self.lead_id, json=dict(self.lead, dnc=True, version=2))
+        self.assertEqual(self.state()["leads"][0]["dnc_by"], "staff")
+        self.hook(self.inbound("STOP", "wamid.over"))
+        self.assertEqual(self.state()["leads"][0]["dnc_by"], "contact")  # now only an owner can clear it
+        self.hook(self.inbound("STOP", "wamid.again"))
+        events = [a["event"] for a in self.state()["audit"] if a["actor"] == "whatsapp"]
+        self.assertEqual(events, ["lead.do_not_contact"])  # a second STOP changes nothing
+
     def test_stop_suppresses_queued_job_and_other_text_is_only_counted(self):
         job = self.queued()
         for ident, text in (("wamid.1", "Hello, please call me"), ("wamid.1", "Hello, please call me"),
@@ -365,3 +376,118 @@ class Webhook(LiveBase):
         self.assertEqual(next(j for j in state["jobs"] if j["id"] == job)["status"], "sent")
         self.assertEqual(state["leads"][0]["dnc"], 0)
         self.assertNotIn("whatsapp.delivered", [e["event"] for e in self.state()["audit"]])
+
+
+class Resolve(LiveBase):
+    """The owner settles a WhatsApp job in review. Nothing is sent from the resolve request itself."""
+
+    def setUp(self):
+        super().setUp()
+        self.post("/rules", TEMPLATED)
+        self.job_id = self.queued()
+        self.http.side_effect = httpx.ReadTimeout("slow")
+        self.assertEqual(whatsapp.run_whatsapp(self.space), "review")
+        self.http.reset_mock()
+        self.http.side_effect = None
+
+    def resolve(self, resolution, client=None, key=None):
+        self.keys += 1
+        return (client or self.client).post(self.url + "/jobs/" + self.job_id + "/review", json={"resolution": resolution},
+                                            headers={"Idempotency-Key": key or "k%d" % self.keys})
+
+    def test_mark_sent(self):
+        self.assertEqual(self.resolve("sent").json(), {"status": "sent"})
+        row = self.job(self.job_id)
+        self.assertEqual((row["status"], row["reason"]), ("sent", whatsapp.MARKED))
+        self.assertEqual(whatsapp.run_whatsapp(self.space), "idle")
+        self.http.assert_not_called()
+        self.assertIn("whatsapp.marked_sent", [a["event"] for a in self.state()["audit"]])
+        self.assertEqual(self.resolve("sent").json(), {"status": "sent"})  # repeat: no change
+        self.assertEqual(self.resolve("resend").status_code, 409)
+
+    def test_allow_resend_queues_one_more_send_for_the_sender(self):
+        self.assertEqual(self.resolve("resend").json(), {"status": "queued"})
+        self.http.assert_not_called()  # the request itself sends nothing
+        self.assertEqual(self.job(self.job_id)["reason"], whatsapp.RESENT)
+        self.assertEqual(self.resolve("resend").json(), {"status": "queued"})  # repeat: still one job, queued
+        self.assertEqual([a["event"] for a in self.state()["audit"]].count("whatsapp.resend_allowed"), 1)
+        self.assertEqual(whatsapp.run_whatsapp(self.space), "sent")
+        self.assertEqual(self.http.call_count, 1)
+        self.assertEqual(self.resolve("resend").status_code, 409)  # sent now: not in review
+
+    def test_owner_only_and_validated(self):
+        staff, _ = self.staff()
+        self.assertEqual(self.resolve("sent", client=staff).status_code, 403)
+        self.assertEqual(self.resolve("delivered").status_code, 422)
+        self.assertEqual(self.client.post(self.url + "/jobs/nope/review", json={"resolution": "sent"}).status_code, 404)
+        sheets = next(j["id"] for j in self.state()["jobs"] if j["action"] == "sheets")
+        r = self.client.post(self.url + "/jobs/" + sheets + "/review", json={"resolution": "sent"},
+                             headers={"Idempotency-Key": "sheets"})
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(self.job(self.job_id)["status"], "review")
+
+    def test_repeated_resends_reach_the_end_of_the_retry_schedule(self):
+        """Each review counts an attempt, so a resent job can be past five attempts when Meta rejects it."""
+        with core.tx() as db:
+            db.execute("UPDATE jobs SET attempts=5 WHERE id=?", (self.job_id,))
+        self.resolve("resend")
+        self.http.return_value = httpx.Response(400, json={"error": {"code": 131026}})
+        self.assertEqual(whatsapp.run_whatsapp(self.space), "dead")
+        self.assertEqual(self.job(self.job_id)["status"], "dead")
+
+
+class Loop(LiveBase):
+    """python whatsapp.py SPACE --loop: one job per tick, clean stop on SIGINT or SIGTERM, nothing personal logged."""
+
+    def run_loop(self, stop_after, sig=signal.SIGTERM):
+        real, sends = whatsapp.run_whatsapp, []
+
+        def tick(space):
+            before = self.http.call_count
+            result = real(space)
+            sends.append(self.http.call_count - before)
+            if len(sends) == stop_after:
+                os.kill(os.getpid(), sig)  # handled at the next instruction, like a real signal
+            return result
+
+        with patch("whatsapp.run_whatsapp", side_effect=tick), patch("sys.stdout", new_callable=io.StringIO) as out:
+            whatsapp.loop(self.space, 0)
+        return sends, out.getvalue()
+
+    def test_one_job_per_tick_until_a_signal(self):
+        self.post("/rules", TEMPLATED)
+        self.queued("a"), self.queued("b")
+        self.http.side_effect = lambda *args, **kwargs: ok("wamid.L%d" % self.http.call_count)
+        before = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)
+        sends, output = self.run_loop(3)
+        self.assertEqual(sends, [1, 1, 0])
+        self.assertEqual(output.count(" sent\n"), 2)
+        self.assertTrue(output.rstrip().endswith("Stopped."))
+        for secret in ("0000012345", "Asha", "Return the call", "test-token", self.secret):
+            self.assertNotIn(secret, output)
+        self.assertEqual((signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)), before)
+        sends, output = self.run_loop(1, signal.SIGINT)
+        self.assertEqual(sends, [0])
+        self.assertNotIn("idle", output)  # quiet ticks are not logged
+
+    def test_errors_are_logged_by_kind_and_the_loop_goes_on(self):
+        calls = []
+
+        def tick(space):
+            calls.append(space)
+            if len(calls) == 2:
+                os.kill(os.getpid(), signal.SIGTERM)
+            raise sqlite3.OperationalError("database is locked")
+
+        with patch("whatsapp.run_whatsapp", side_effect=tick), patch("sys.stdout", new_callable=io.StringIO) as out:
+            whatsapp.loop(self.space, 0)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(out.getvalue().count("error OperationalError"), 2)
+
+    def test_exits_when_the_adapter_is_off(self):
+        for env in ({"VOICE_WHATSAPP": "off"}, {"VOICE_WA_SPACE": "another"}):
+            with patch.dict(os.environ, env), patch("whatsapp.run_whatsapp") as run, \
+                    patch("sys.stdout", new_callable=io.StringIO) as out:
+                whatsapp.loop(self.space, 0)
+            run.assert_not_called()
+            self.assertIn("not configured", out.getvalue())

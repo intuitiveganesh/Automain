@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Example only; nothing installs it. Runs the live WhatsApp sender for one workspace as a launchd agent.
+  Replace /path/to/saas with the absolute path of saas/. The settings, token included, are read from an env file
+  that only the service user can read (chmod 600), never from this plist. See README "Run the sender as a service".
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.example.voice-whatsapp</string>
+  <key>WorkingDirectory</key>
+  <string>/path/to/saas</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>set -a; . "$HOME/.config/voice/whatsapp.env"; set +a; exec .venv/bin/python whatsapp.py "$VOICE_WA_SPACE" --loop --every 20</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <!-- Restart after a crash, not after a clean stop (SIGTERM, or the adapter being off). -->
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>StandardOutPath</key>
+  <string>/path/to/logs/voice-whatsapp.log</string>
+  <key>StandardErrorPath</key>
+  <string>/path/to/logs/voice-whatsapp.log</string>
+</dict>
+</plist>

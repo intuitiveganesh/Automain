@@ -12,7 +12,7 @@ import knowledge
 import live
 import solutions
 from core import (PREFIX, Input, Label, Language, Note, Text, audit, do_not_contact, masked, member, now, once,
-                  one, record, require, rows, tx, uid)
+                  one, phone, record, require, rows, tx, uid)
 
 router = APIRouter()
 DURATION = 91
@@ -85,6 +85,10 @@ class Campaign(Input):
 
 @router.get(PREFIX)
 def snapshot(request: Request, space: str):
+    if live.enabled(space):
+        with tx() as db:  # rows dialing past the timeout stop holding balance before it is shown
+            member(db, request, space)
+            live.expire(db, space)
     with tx(False) as db:
         user = member(db, request, space)
         owner = user["role"] == "owner"
@@ -100,7 +104,9 @@ def snapshot(request: Request, space: str):
             "balance": billing.funds(db, space),
             "live_calls": live.enabled(space),
             "leads": [dict(l, phone=masked(l["phone"])) for l in rows(db, """SELECT l.*,p.phone,
-                          EXISTS(SELECT 1 FROM do_not_contact d WHERE d.space=l.space AND d.lead=l.id) dnc
+                          EXISTS(SELECT 1 FROM do_not_contact d WHERE d.space=l.space AND d.lead=l.id) dnc,
+                          (SELECT CASE WHEN d.actor IS NULL THEN 'contact' ELSE 'staff' END FROM do_not_contact d
+                           WHERE d.space=l.space AND d.lead=l.id) dnc_by
                           FROM leads l LEFT JOIN lead_phones p ON p.space=l.space AND p.lead=l.id
                           WHERE l.space=? ORDER BY l.updated DESC,l.rowid DESC""", space)],
             "tasks": rows(db, "SELECT * FROM tasks WHERE space=? ORDER BY closed,due", space),
@@ -113,10 +119,14 @@ def snapshot(request: Request, space: str):
                 campaigns=rows(db, """SELECT c.*,count(*) total,sum(a.state='queued') pending,
                                sum(a.state='done') done,sum(a.state='excluded') excluded,
                                sum(a.state='dialing') dialing,sum(a.state='review') review,
+                               sum(a.state='unreached') unreached,
                                (SELECT count(*) FROM live_audience x WHERE x.space=c.space AND x.campaign=c.id
                                 AND x.reason='no_phone') no_phone FROM campaigns c
                                JOIN audience a ON c.id=a.campaign AND c.space=a.space WHERE c.space=?
                                GROUP BY c.id ORDER BY c.created DESC""", space),
+                # Live dial results with no clear answer, for the owner to settle after checking the Control Plane.
+                live_review=rows(db, """SELECT campaign,lead,updated FROM live_audience WHERE space=? AND state='review'
+                                 ORDER BY updated""", space),
                 jobs=rows(db, """SELECT j.id,j.call,j.action,j.status,j.attempts,j.due,m.body message,m.rule,w.reason FROM jobs j
                           LEFT JOIN job_messages m ON m.space=j.space AND m.job=j.id
                           LEFT JOIN wa_sends w ON w.space=j.space AND w.job=j.id WHERE j.space=? ORDER BY j.rowid DESC""", space),
@@ -159,9 +169,17 @@ def lead(request: Request, space: str, data: Lead, ident: str = ""):
     with tx() as db:
         user = member(db, request, space)
         previous = record(db, "leads", space, ident) if ident else {}
-        changed = any(previous.get(k) != getattr(data, k) for k in ("voice", "whatsapp", "reference"))
+        # A new number under an opt-in is a new consent: the opt-in was given for the old number.
+        renumbered = bool(data.phone) and data.phone != phone(db, space, ident) and (data.voice or data.whatsapp)
+        changed = renumbered or any(previous.get(k) != getattr(data, k) for k in ("voice", "whatsapp", "reference"))
         if changed and (data.voice or data.whatsapp):
             require(data.evidence.strip(), "Record the opt-in source and date", 422)
+        # A STOP the contact sent themselves (no actor) is cleared only by an owner, with evidence of renewed consent.
+        stop = db.execute("SELECT actor FROM do_not_contact WHERE space=? AND lead=?", (space, ident)).fetchone()
+        renewed = data.dnc is False and stop is not None and stop["actor"] is None
+        if renewed:
+            require(user["role"] == "owner", "Only an owner can clear the contact's own STOP reply", 403)
+            require(data.evidence.strip(), "Record the contact's renewed consent: source and date", 422)
         values = (data.name, data.reference, data.voice, data.whatsapp, data.note, now())
         if ident:
             updated = db.execute("""UPDATE leads SET name=?,reference=?,voice=?,whatsapp=?,note=?,
@@ -172,7 +190,7 @@ def lead(request: Request, space: str, data: Lead, ident: str = ""):
             ident = uid()
             db.execute("""INSERT INTO leads(name,reference,voice,whatsapp,note,updated,space,id,version)
                           VALUES(?,?,?,?,?,?,?,?,1)""", (*values, space, ident))
-        if changed:
+        if changed or renewed:
             db.execute("INSERT INTO consent VALUES(?,?,?,?,?,?,?)",
                        (space, ident, data.voice, data.whatsapp, data.evidence, user["id"], now()))
         if data.phone is not None:

@@ -35,7 +35,7 @@ def permitted(db, space, job):
 def finish(db, space, job, success):
     attempts = job["attempts"]+1
     status = "delivered" if success else ("dead" if attempts >= 5 else "failed")
-    delay = [60, 300, 1200, 3600, 0][attempts-1]
+    delay = [60, 300, 1200, 3600, 0][min(attempts, 5)-1]  # review sends also count attempts, so they can pass 5
     db.execute("""UPDATE jobs SET status=?,attempts=?,lease=NULL,due=? WHERE space=? AND id=?""",
                (status, attempts, now()+delay, space, job["id"]))
     audit(db, space, "worker", "action."+status, job["id"])

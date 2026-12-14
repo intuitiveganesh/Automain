@@ -23,7 +23,7 @@ For a non-interactive first run inject `VOICE_SETUP_CODE` from the operator's se
 ## Try it in ten minutes
 
 1. Create a business and choose Admissions for a 250-minute trial. Open AI agents, configure the greeting and the approved FAQ response, then save. Future edits increment the agent version. Completed calls preserve their original answers.
-2. Add a fictional lead with a unique reference. Select voice and WhatsApp independently. Record the source and date for any granted opt-in.
+2. Add a fictional lead with a unique reference. Select voice and WhatsApp independently. Record the source and date for any granted opt-in. Setting or changing the phone number of a lead with an opt-in also needs evidence and adds a consent record; clearing it does not.
 3. Choose Calls → Test call → Marathi → Callback. The simulated 91-second call creates an open task and deducts exactly 91 seconds. Open the call, change the assigned team member or next step and mark the task complete. A booked outcome is an example and does not hold a calendar slot.
 4. Queue a campaign draft with selected eligible leads. Run up to ten scripted calls per batch. A changed opt-in excludes the contact at run time. An insufficient balance rolls the entire batch back. Each simulated campaign call uses 91 seconds and creates a callback.
 5. Open Automations. Simulate a failed action and retry it. Inspect the call and the updated status. Disabling a rule or withdrawing WhatsApp consent suppresses the corresponding pending delivery.
@@ -92,7 +92,7 @@ Each agent holds up to 50 approved answers (question, answer, keywords) and esca
 
 ## Do not contact
 
-Staff can mark a lead "Do not contact" in the lead editor. It blocks the lead from new campaigns, excludes it from campaign batches already drafted, stops WhatsApp jobs from being queued, and suppresses WhatsApp jobs already queued. It does not change the recorded opt-ins or consent history, and inbound practice calls still work. Setting and clearing it is audited. An API update that omits `dnc` leaves the flag as it is.
+Staff can mark a lead "Do not contact" in the lead editor. It blocks the lead from new campaigns, excludes it from campaign batches already drafted, stops WhatsApp jobs from being queued, and suppresses WhatsApp jobs already queued. It does not change the recorded opt-ins or consent history, and inbound practice calls still work. Setting and clearing it is audited. An API update that omits `dnc` leaves the flag as it is. A flag the contact set themselves, by replying STOP on WhatsApp, also replaces one staff set; the lead editor shows "Set by the contact’s STOP reply" or "Set by staff". Only an owner can clear the contact's own STOP, and only with evidence of renewed consent, which is kept in the consent history (403 for staff, 422 without evidence). Staff can still edit the rest of the lead.
 
 ## Message rules
 
@@ -115,6 +115,8 @@ Inspect `/openapi.json` for typed request bodies. Browser mutations require `X-V
 | `/campaigns` and `/campaigns/{id}/{run,pause,cancel}` | Manage practice batches |
 | `/settings`, `/invitations`, `/members/{id}/revoke` | Configure integrations and access |
 | `/jobs/{id}/practice` | Local delivery result |
+| `/jobs/{id}/review` | Owner settles a live WhatsApp job in review: `sent` or `resend` |
+| `/campaigns/{id}/review/{lead}` | Owner settles a live dial result in review: `called` or `not_called` |
 | `/rules`, `/rules/{id}` (PUT, DELETE with `?version=`), `/rules/preview` | Owner message rules, deletion, and a side-effect-free template preview |
 | `/api/whatsapp/webhook` (GET, POST) | Meta verification and signed WhatsApp status and inbound events, only when live WhatsApp is on |
 | `/inbox`, `/inbox.csv` | Follow-up inbox with state, priority, owner, language and search filters; CSV of the same rows |
@@ -140,7 +142,7 @@ Use only a dedicated sandbox. The CLI requires `VOICE_CP_SPACE` equal to the loc
 
 #### Live calls (pilot, off by default)
 
-`VOICE_LIVE_CALLS=1` plus the same `VOICE_CP_*` binding switches that one workspace to live calls. Campaign runs post a real outbound intent per eligible lead instead of simulating. Each lead needs opt-in, no do-not-contact flag, a phone number, calling hours and a minute of balance. Signed `call.completed` events at `/api/control-plane/events` record real calls through the same path as practice calls and debit the connected seconds. Payloads, signing and idempotency are in [CONTROL_PLANE.md](CONTROL_PLANE.md), a proposed contract to confirm with the Control Plane owners before live use.
+`VOICE_LIVE_CALLS=1` plus the same `VOICE_CP_*` binding switches that one workspace to live calls. Campaign runs post a real outbound intent per eligible lead instead of simulating. Each lead needs opt-in, no do-not-contact flag, a phone number, calling hours and a minute of balance. Signed `call.completed` events at `/api/control-plane/events` record real calls through the same path as practice calls and debit the connected seconds. Signed `call.failed` events, and a dial timeout (`VOICE_CP_DIAL_TIMEOUT`, default 1800 s), mark unanswered calls unreached without recording or billing anything. Payloads, signing and idempotency are in [CONTROL_PLANE.md](CONTROL_PLANE.md), a proposed contract to confirm with the Control Plane owners before live use.
 
 ### n8n staging receiver
 
@@ -152,7 +154,13 @@ Off unless every setting is present: `VOICE_WHATSAPP=meta`, `VOICE_WA_SPACE` (th
 
 Business-initiated messages must use a template approved in WhatsApp Manager. In the rule editor give its exact name, language code (for example `en`, `hi`, `mr`) and the body values in order, from `name`, `business`, `agent`, `next_step` and `due`. The rule's own message stays as the readable preview; Meta sends the template.
 
-Run `python whatsapp.py SPACE_ID --send-once` to send at most one due WhatsApp job. It re-checks consent, do not contact, the rule, the action, pause and holds, then needs the lead's phone number and the rule's template; without them the job fails with a reason and nothing is sent. No database transaction is open during the request. A message ID from Meta marks the job `sent`; only the webhook marks it `delivered` or `read`. A clear 4xx, or a connection that never opened, fails on the usual retry schedule. A timeout, a 5xx or any unclear reply puts the job in `review`, and so does a send interrupted past its 90-second lease: Meta has no idempotency key, so these are never retried automatically. Check WhatsApp Manager before acting on them. With live WhatsApp on, the practice and n8n paths skip WhatsApp jobs.
+Run `python whatsapp.py SPACE_ID --send-once` to send at most one due WhatsApp job, or `python whatsapp.py SPACE_ID --loop [--every 20]` to keep sending (see [Run the sender as a service](#run-the-sender-as-a-service)). It re-checks consent, do not contact, the rule, the action, pause and holds, then needs the lead's phone number and the rule's template; without them the job fails with a reason and nothing is sent. No database transaction is open during the request. A message ID from Meta marks the job `sent`; only the webhook marks it `delivered` or `read`. A clear 4xx, or a connection that never opened, fails on the usual retry schedule. A timeout, a 5xx or any unclear reply puts the job in `review`, and so does a send interrupted past its 90-second lease: Meta has no idempotency key, so these are never retried automatically. Check WhatsApp Manager, then the owner resolves the job in the queue: **Mark sent**, or **Allow resend**, which puts it back in the queue for the sender and notes it in the audit log. Nothing is resent without that choice. With live WhatsApp on, the practice and n8n paths skip WhatsApp jobs.
+
+#### Run the sender as a service
+
+`python whatsapp.py SPACE_ID --loop --every 20` runs the same send every 20 seconds (5 to 3600), at most one job per tick, so at most three messages a minute at the default. It logs one line per tick that did something (`sent`, `review`, `failed`, `suppressed`, or `error` with the exception's kind only), never message text, numbers or tokens; idle ticks are not logged. SIGINT or SIGTERM stops it after the current tick, with exit status 0. If live WhatsApp is off or bound to another workspace it says so and exits at once, also with status 0, so a service manager does not restart it in a loop. Run one sender per workspace, on the same host as the database.
+
+[`deploy/com.example.voice-whatsapp.plist`](deploy/com.example.voice-whatsapp.plist) is a launchd example; nothing installs it. It reads the `VOICE_WHATSAPP` and `VOICE_WA_*` settings from `~/.config/voice/whatsapp.env`, which you create with `chmod 600` (the token stays out of the plist), and restarts the sender after a crash but not after a clean stop. Edit the paths, then `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.voice-whatsapp.plist` to start it and `launchctl bootout gui/$(id -u)/com.example.voice-whatsapp` to stop it. On Linux the same command works as a systemd service with `Restart=on-failure` and `EnvironmentFile=`.
 
 Point Meta's webhook at `/api/whatsapp/webhook` with the verify token and subscribe to `messages`. The server checks `X-Hub-Signature-256` over the raw body (at most 256 KB), applies events only for the configured phone number ID and workspace, and ignores repeats. Status events only move a job forward (sent, delivered, read); a failed status puts it back on the retry schedule. An inbound text or button reply of exactly `stop`, `unsubscribe`, `बंद` or `थांबवा` (trimmed, any case) from a lead's number sets do not contact for that lead and audits it. Other inbound messages are only counted; their content and sender are not stored. Reference: [Cloud API messages](https://developers.facebook.com/docs/whatsapp/cloud-api/reference/messages) and [webhooks](https://developers.facebook.com/docs/whatsapp/cloud-api/webhooks).
 

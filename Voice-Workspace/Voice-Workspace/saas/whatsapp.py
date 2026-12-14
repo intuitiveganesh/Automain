@@ -10,14 +10,18 @@ import hashlib
 import hmac
 import json
 import re
+import signal
+import threading
+import time
 import unicodedata
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
 import connectors
-from core import audit, now, phone, record, require, rows, tx, uid
+from core import PREFIX, Input, audit, member, now, once, phone, record, require, rows, tx, uid
 
 router = APIRouter()
 WEBHOOK = "/api/whatsapp/webhook"
@@ -25,6 +29,12 @@ STOP = {"stop", "unsubscribe", "बंद", "थांबवा"}  # trimmed and
 RANK = {"review": 0, "sent": 1, "delivered": 2, "read": 3}  # status events only move a job forward
 MESSAGE_ID = re.compile(r"[A-Za-z0-9.+/=_-]{1,200}")
 REVIEW = "No clear reply from Meta. Check WhatsApp Manager before sending again."
+RESENT = "The owner checked WhatsApp Manager and allowed one more send."
+MARKED = "The owner checked WhatsApp Manager and marked it sent."
+
+
+class Resolution(Input):
+    resolution: Literal["sent", "resend"]
 
 
 def bound(space):
@@ -171,10 +181,40 @@ def inbound(db, space, message):
             and unicodedata.normalize("NFC", text).strip().casefold() in STOP):
         return
     for lead in rows(db, "SELECT lead FROM lead_phones WHERE space=? AND phone=?", space, "+" + sender):
-        if db.execute("INSERT OR IGNORE INTO do_not_contact VALUES(?,?,NULL,?)", (space, lead["lead"], now())).rowcount:
+        # The contact's own STOP replaces a flag staff set, so only an owner can clear it (business.lead).
+        if db.execute("""INSERT INTO do_not_contact VALUES(?,?,NULL,?) ON CONFLICT(space,lead) DO UPDATE
+                         SET actor=NULL,at=excluded.at WHERE actor IS NOT NULL""", (space, lead["lead"], now())).rowcount:
             # Bump the version so an editor opened before the STOP cannot save over it.
             db.execute("UPDATE leads SET version=version+1,updated=? WHERE space=? AND id=?", (now(), space, lead["lead"]))
             audit(db, space, "whatsapp", "lead.do_not_contact", lead["lead"])
+
+
+@router.post(PREFIX+"/jobs/{ident}/review")
+def resolve(request: Request, space: str, ident: str, data: Resolution):
+    """Owner settles a WhatsApp job in review after checking WhatsApp Manager: sent, or back to the queue for one
+    more send by the sender. Nothing is sent from here. Repeating the same resolution changes nothing."""
+    with tx() as db:
+        actor = member(db, request, space, True)["id"]
+
+        def apply():
+            job = record(db, "jobs", space, ident)
+            require(job["action"] == "whatsapp", "Not a WhatsApp job", 409)
+            done = ("sent", "delivered", "read") if data.resolution == "sent" else ("queued",)
+            if job["status"] in done:
+                return {"status": job["status"]}
+            require(job["status"] == "review", "Only a WhatsApp job in review can be resolved", 409)
+            if data.resolution == "sent":
+                db.execute("UPDATE jobs SET status='sent',lease=NULL WHERE space=? AND id=?", (space, ident))
+                # Keep any Meta message ID so later status events still move the job forward.
+                db.execute("UPDATE wa_sends SET reason=? WHERE space=? AND job=?", (MARKED, space, ident))
+                audit(db, space, actor, "whatsapp.marked_sent", ident)
+                return {"status": "sent"}
+            db.execute("UPDATE jobs SET status='queued',lease=NULL,due=? WHERE space=? AND id=?", (now(), space, ident))
+            note(db, space, ident, RESENT)
+            audit(db, space, actor, "whatsapp.resend_allowed", ident)
+            return {"status": "queued"}
+
+        return once(db, request, space, actor, "wareview/" + ident, data.model_dump(), apply)
 
 
 @router.get(WEBHOOK)
@@ -217,8 +257,54 @@ async def events(request: Request):
     return {"received": True}
 
 
+def loop(space, every):
+    """Run run_whatsapp every `every` seconds, at most one job per tick, until SIGINT or SIGTERM. Logs only the
+    result of each tick that did something: no message text, numbers or tokens. Returns at once if the adapter is
+    off for this workspace."""
+    try:
+        bound(space)
+    except ValueError as exc:
+        log(str(exc) + ". Nothing to send; stopping.")
+        return
+    stop = threading.Event()
+    previous = {sig: signal.signal(sig, lambda *_: stop.set()) for sig in (signal.SIGINT, signal.SIGTERM)}
+    log(f"Sending due WhatsApp jobs every {every} s. Stop with Ctrl-C or SIGTERM.")
+    try:
+        while not stop.is_set():
+            try:
+                result = run_whatsapp(space)
+            except ValueError as exc:  # the binding changed under us
+                log(str(exc) + "; stopping.")
+                return
+            except Exception as exc:  # e.g. the database is busy: try again next tick, log only the kind
+                result = "error " + type(exc).__name__
+            if result != "idle":
+                log(result)
+            stop.wait(every)
+        log("Stopped.")
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
+def log(line):
+    print(time.strftime("%Y-%m-%dT%H:%M:%S%z"), line, flush=True)
+
+
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Send one due WhatsApp job through Meta's Cloud API")
+    parser = argparse.ArgumentParser(description="Send due WhatsApp jobs through Meta's Cloud API")
     parser.add_argument("space")
-    parser.add_argument("--send-once", action="store_true", required=True)
-    print(run_whatsapp(parser.parse_args().space))
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--send-once", action="store_true", help="send at most one due job and exit")
+    mode.add_argument("--loop", action="store_true", help="keep sending, at most one job per tick")
+    def seconds(value):
+        if not value.isdigit() or not 5 <= int(value) <= 3600:
+            raise argparse.ArgumentTypeError("use whole seconds from 5 to 3600")
+        return int(value)
+    parser.add_argument("--every", type=seconds, default=20, metavar="SECONDS",
+                        help="seconds between ticks with --loop, 5 to 3600 (default 20)")
+    args = parser.parse_args()
+    if args.loop:
+        loop(args.space, args.every)
+    else:
+        print(run_whatsapp(args.space))

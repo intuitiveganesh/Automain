@@ -362,3 +362,165 @@ class Outbound(Live):
             with core.tx() as db:
                 db.execute("DELETE FROM do_not_contact")
                 db.execute("UPDATE live_audience SET state='done'")
+
+
+@patch("live.httpx.post")
+class Unreached(Live):
+    """call.failed and the dialing timeout: the row is unreached, nothing is recorded or billed."""
+
+    def failed(self, intent, reason="no_answer", call_id="c_live1", **kw):
+        self.serial += 1
+        data = dict(call_id=call_id, tenant="sandbox", intent_id=intent, reason=reason) | kw
+        return {"id": "evt_f%d" % self.serial, "version": 1, "type": "call.failed", "data": data}
+
+    def dial(self, post, leads=None, key="c"):
+        post.return_value = reply()
+        campaign = self.campaign(leads or [self.lead_id], key=key)
+        self.assertEqual(self.start(campaign, "r" + key).status_code, 200)
+        return campaign, post.call_args.kwargs["json"]["intent_id"]
+
+    def test_each_reason_marks_the_row_unreached_without_a_call_or_debit(self, post):
+        for n, reason in enumerate(("no_answer", "busy", "failed", "cancelled")):
+            lead = self.lead("L", "lf-%d" % n, phone=NUMBER)
+            campaign, intent = self.dial(post, [lead], key=str(n))
+            r = self.deliver(self.failed(intent, reason))
+            self.assertEqual(r.json(), {"received": "evt_f%d" % self.serial, "intent": intent, "reason": reason})
+            self.assertEqual(self.audience(campaign), {lead: "unreached"})
+            self.assertEqual(self.query("SELECT state,reason FROM live_audience WHERE intent=?", intent),
+                             [{"state": "unreached", "reason": reason}])
+            card = next(c for c in self.state()["campaigns"] if c["id"] == campaign)
+            self.assertEqual((card["status"], card["unreached"], card["dialing"]), ("done", 1, 0))
+        self.assertEqual(self.query("SELECT * FROM calls"), [])
+        self.assertEqual(self.state()["balance"]["remaining"], 6000)
+        self.assertIn("cp.intent_unreached", [a["event"] for a in self.state()["audit"]])
+
+    def test_signed_replay_protected_and_matched_to_the_intent(self, post):
+        campaign, intent = self.dial(post)
+        event = self.failed(intent)
+        self.assertEqual(self.deliver(event, secret="x" * 32).status_code, 401)
+        self.assertEqual(self.deliver(event, at=core.now() - 301).status_code, 401)
+        self.assertEqual(self.deliver(self.failed(intent, tenant="another")).status_code, 403)
+        for bad in (dict(reason="voicemail"), dict(intent_id=None), dict(call_id="x"), dict(seconds=5)):
+            self.assertEqual(self.deliver(self.failed(intent, **bad)).status_code, 422, bad)
+        self.assertEqual(self.deliver(self.failed("b" * 24)).status_code, 422)  # unknown intent
+        self.assertEqual(self.deliver(self.failed(intent, call_id="c_someone_else")).status_code, 409)
+        self.assertEqual(self.audience(campaign), {self.lead_id: "dialing"})
+        self.assertEqual(self.deliver(event).status_code, 200)
+        self.assertEqual(self.deliver(event).json(), {"received": event["id"], "duplicate": True})
+        again = self.deliver(self.failed(intent, "busy")).json()  # new event id, same intent: no change
+        self.assertEqual((again["duplicate"], again["reason"]), (True, "no_answer"))
+
+    def test_late_completion_is_still_recorded(self, post):
+        campaign, intent = self.dial(post)
+        self.deliver(self.failed(intent))
+        done = self.deliver(self.event(call_id="c_live1", direction="outbound", intent_id=intent))
+        self.assertEqual(done.status_code, 200, done.text)
+        self.assertEqual(self.audience(campaign), {self.lead_id: "done"})
+        self.assertEqual(len(self.query("SELECT * FROM calls")), 1)
+        self.assertEqual(self.state()["balance"]["remaining"], 6000 - 120)
+        # After a completion a failure is a conflict, not a change.
+        self.assertEqual(self.deliver(self.failed(intent)).status_code, 409)
+
+    def test_dialing_timeout_frees_the_balance_and_closes_the_campaign(self, post):
+        second = self.lead("Second", "l-2", phone=OTHER)
+        with core.tx() as db:
+            db.execute("UPDATE grants SET remaining=100")  # funds one call in flight
+        campaign, intent = self.dial(post, [self.lead_id, second])
+        self.assertEqual(sorted(self.audience(campaign).values()), ["dialing", "queued"])
+        self.assertEqual(self.start(campaign, "again").status_code, 402)  # the first call still holds a minute
+        with core.tx() as db:
+            db.execute("UPDATE live_audience SET updated=updated-1799")
+        self.assertEqual(self.state()["campaigns"][0]["dialing"], 1)  # not yet past 1800 s
+        with core.tx() as db:
+            db.execute("UPDATE live_audience SET updated=updated-2")
+        self.assertEqual(self.state()["campaigns"][0]["unreached"], 1)  # the snapshot applied the timeout
+        self.assertEqual(self.query("SELECT reason FROM live_audience WHERE intent=?", intent), [{"reason": "timeout"}])
+        post.return_value = reply(ACCEPTED | {"call_id": "c_live2"})
+        self.assertEqual(self.start(campaign, "third").status_code, 200)  # the hold is gone
+        self.assertEqual(post.call_count, 2)
+        # The Control Plane's real reason replaces the local timeout, and a late completion is still recorded.
+        self.assertEqual(self.deliver(self.failed(intent, "busy")).json()["reason"], "busy")
+        self.assertEqual(self.deliver(self.event(call_id="c_live1", direction="outbound", intent_id=intent)).status_code, 200)
+        first = self.query("SELECT lead FROM live_audience WHERE intent=?", intent)[0]["lead"]  # dial order is not fixed
+        self.assertEqual(self.audience(campaign)[first], "done")
+
+    def test_timeout_also_applies_when_a_campaign_runs(self, post):
+        campaign, intent = self.dial(post, [self.lead_id, self.lead("Second", "l-2", phone=OTHER)])
+        os.environ["VOICE_CP_DIAL_TIMEOUT"] = "300"
+        with core.tx() as db:
+            db.execute("UPDATE live_audience SET updated=updated-300")
+        other = self.campaign([self.lead("Third", "l-3", phone=NEW)], key="other")
+        self.assertEqual(self.start(other, "other").status_code, 200)  # no snapshot in between
+        self.assertEqual(set(self.audience(campaign).values()), {"unreached"})
+        self.assertEqual(self.query("SELECT status FROM campaigns WHERE id=?", campaign), [{"status": "done"}])
+
+    def test_invalid_timeout_turns_live_calling_off(self, post):
+        for bad in ("299", "abc", "-5", "1e3"):
+            os.environ["VOICE_CP_DIAL_TIMEOUT"] = bad
+            self.assertFalse(self.state()["live_calls"], bad)
+        os.environ["VOICE_CP_DIAL_TIMEOUT"] = "600"
+        self.assertTrue(self.state()["live_calls"])
+
+
+@patch("live.httpx.post")
+class Resolve(Live):
+    """The owner settles a dial result under review. Nothing is dialled again and no call is recorded."""
+
+    def review(self, post, ref="l-r", key="c"):
+        post.side_effect = httpx.ReadTimeout("timeout")
+        lead = self.lead("Review", ref, phone=NUMBER)
+        campaign = self.campaign([lead], key=key)
+        self.assertEqual(self.start(campaign, "r" + key).status_code, 200)
+        self.assertEqual(self.audience(campaign), {lead: "review"})
+        return campaign, lead
+
+    def resolve(self, campaign, lead, resolution, client=None, key=None):
+        self.serial += 1
+        return (client or self.client).post(self.url + "/campaigns/%s/review/%s" % (campaign, lead),
+                                            json={"resolution": resolution},
+                                            headers={"Idempotency-Key": key or "k%d" % self.serial})
+
+    def test_mark_called_and_not_called(self, post):
+        for n, (resolution, state) in enumerate((("called", "done"), ("not_called", "excluded"))):
+            campaign, lead = self.review(post, "l-r%d" % n, str(n))
+            self.assertEqual(self.state()["live_review"], [{"campaign": campaign, "lead": lead,
+                                                            "updated": self.state()["live_review"][0]["updated"]}])
+            r = self.resolve(campaign, lead, resolution)
+            self.assertEqual(r.json(), {"state": state}, r.text)
+            self.assertEqual(self.audience(campaign), {lead: state})
+            self.assertEqual(self.query("SELECT reason FROM live_audience WHERE lead=?", lead), [{"reason": "owner_resolved"}])
+            s = self.state()
+            self.assertEqual(s["live_review"], [])
+            self.assertEqual(next(c for c in s["campaigns"] if c["id"] == campaign)["status"], "done")
+            self.assertIn("cp.review_" + resolution, [a["event"] for a in s["audit"]])
+        self.assertEqual(post.call_count, 2)  # one intent each; resolving dials nothing
+        self.assertEqual(self.query("SELECT * FROM calls"), [])
+        self.assertEqual(self.state()["balance"]["remaining"], 6000)
+
+    def test_owner_only_idempotent_and_only_from_review(self, post):
+        campaign, lead = self.review(post)
+        staff, _ = self.staff()
+        self.assertEqual(self.resolve(campaign, lead, "called", client=staff).status_code, 403)
+        self.assertEqual(self.resolve(campaign, lead, "maybe").status_code, 422)
+        self.assertEqual(self.resolve(campaign, "f" * 24, "called").status_code, 404)
+        first = self.resolve(campaign, lead, "called", key="same")
+        self.assertEqual(self.resolve(campaign, lead, "called", key="same").json(), first.json())
+        self.assertEqual(self.resolve(campaign, lead, "not_called", key="same").status_code, 409)  # key reused
+        self.assertEqual(self.resolve(campaign, lead, "called").json(), {"state": "done"})  # same answer, new key
+        self.assertEqual(self.resolve(campaign, lead, "not_called").status_code, 409)  # already settled
+        events = [a["event"] for a in self.state()["audit"]]
+        self.assertEqual(events.count("cp.review_called"), 1)
+        # A row that is still dialing is not the owner's to settle.
+        post.side_effect, post.return_value = None, reply()
+        other = self.campaign([self.lead_id], key="d")
+        self.start(other, "rd")
+        self.assertEqual(self.resolve(other, self.lead_id, "called").status_code, 409)
+
+    def test_late_completion_after_owner_resolution_is_recorded(self, post):
+        campaign, lead = self.review(post)
+        intent = self.query("SELECT intent FROM live_audience WHERE lead=?", lead)[0]["intent"]
+        self.resolve(campaign, lead, "not_called")
+        r = self.deliver(self.event(call_id="c_late", direction="outbound", intent_id=intent))
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.audience(campaign), {lead: "done"})
+        self.assertEqual(self.state()["balance"]["remaining"], 6000 - 120)
