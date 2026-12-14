@@ -5,13 +5,14 @@ import hmac
 import json
 import os
 import re
+from datetime import datetime
 from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, Request
 
 import automation
-from core import (PREFIX, Input, audit, do_not_contact, member, now, one, record, require, rows, tx, uid)
+from core import (PREFIX, Input, audit, do_not_contact, member, now, one, phone, record, require, rows, tx, uid)
 
 router = APIRouter()
 
@@ -105,9 +106,22 @@ def run_job(space):
             return suppress(db, space, job["id"])
         call = record(db, "calls", space, job["call"])
         live = db.execute("SELECT 1 FROM live_calls WHERE space=? AND call_id=?", (space, call["id"])).fetchone()
-        payload = {"event":"call.completed", "version":1, "practice":not live, "workspace_id":space,
+        contact = record(db, "leads", space, call["lead"])
+        task = db.execute("SELECT note,due FROM tasks WHERE space=? AND call=?", (space, call["id"])).fetchone()
+        ist = lambda stamp: datetime.fromtimestamp(stamp, automation.IST).isoformat()
+        # Version 2 adds what Sheets, CRM, Calendar and email need. This is personal data (README).
+        payload = {"event":"call.completed", "version":2, "practice":not live, "workspace_id":space,
                    "call_id":call["id"], "lead_id":call["lead"], "outcome":call["outcome"],
-                   "action_id":job["id"], "action":job["action"]}
+                   "action_id":job["id"], "action":job["action"],
+                   "workspace_name":one(db, "SELECT name FROM spaces WHERE id=?", space)["name"],
+                   "lead_name":contact["name"], "lead_reference":contact["reference"],
+                   "language":call["language"], "agent_name":json.loads(call["snapshot"])["name"],
+                   "call_at":ist(call["created"]), "call_seconds":call["seconds"],
+                   "next_step":task["note"] if task else "", "next_due":ist(task["due"]) if task else None}
+        # The phone number goes only to the CRM, and only for a lead who opted in to calls and did not opt out.
+        number = phone(db, space, contact["id"])
+        if job["action"] == "crm" and number and contact["voice"] and not do_not_contact(db, space, contact["id"]):
+            payload["phone"] = number
         body = automation.message(db, space, job["id"])
         if body is not None:
             payload["message"] = body
