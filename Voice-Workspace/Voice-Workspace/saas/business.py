@@ -10,6 +10,7 @@ import billing
 import connectors
 import knowledge
 import live
+import reports
 import solutions
 from core import (PREFIX, Input, Label, Language, Note, Text, audit, do_not_contact, masked, member, now, once,
                   one, record, require, rows, tx, uid)
@@ -195,10 +196,12 @@ def task(request: Request, space: str, ident: str, data: Task):
     with tx() as db:
         user = member(db, request, space)
         one(db, "SELECT user FROM team WHERE space=? AND user=?", space, data.owner)
+        before = db.execute("SELECT closed FROM tasks WHERE space=? AND id=?", (space, ident)).fetchone()
         updated = db.execute("""UPDATE tasks SET note=?,owner=?,closed=?,due=?,version=version+1
                              WHERE space=? AND id=? AND version=?""",
                              (data.note, data.owner, data.closed, data.due, space, ident, data.version))
         require(updated.rowcount, "Task changed. Refresh before editing.", 409)
+        reports.resolution(db, space, ident, bool(before["closed"]), data.closed)
         audit(db, space, user["id"], "task.saved", ident)
         return {"id": ident}
 

@@ -136,6 +136,11 @@ CREATE TABLE IF NOT EXISTS session_details(
 CREATE TABLE IF NOT EXISTS password_resets(
  digest TEXT PRIMARY KEY, user TEXT REFERENCES users, expires INTEGER NOT NULL);
 -- End hardening.
+-- Reports: when a follow-up was resolved, for response times. Reopening it removes the row.
+CREATE TABLE IF NOT EXISTS task_resolutions(
+ space TEXT, task TEXT, at INTEGER NOT NULL, PRIMARY KEY(space,task),
+ FOREIGN KEY(space,task) REFERENCES tasks(space,id));
+-- End reports.
 CREATE INDEX IF NOT EXISTS history ON calls(space,created DESC);
 CREATE INDEX IF NOT EXISTS due_jobs ON jobs(status,due);
 CREATE INDEX IF NOT EXISTS pending ON tasks(space,closed,due);

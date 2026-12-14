@@ -1,7 +1,7 @@
 
 // Markup helpers. Only generated IDs and fixed action names are used for data-action.
 const $=s=>document.getElementById(s), esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;"),
-paths=['M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z','M4 10v4m4-9v14m4-17v20m4-15v10m4-8v6','M7 3H4q-2 0-1 5 3 10 13 13 5 1 5-1v-4l-5-2-2 2q-5-2-6-6l2-2z','M15 21v-2a6 4 0 0 0-12 0v2 M13 7a4 4 0 1 0-8 0 4 4 0 0 0 8 0M17 4q6 3 0 7m1 4q4 1 3 6','M3 9l6-1 11-5v16L9 14l-6-1zM7 14l2 7h4l-2-6M9 8v6','M3 4h7v6H3z M14 14h7v6h-7z M10 7h5q3 0 3 3v4M6 10v5q0 2 3 2h5','M2 5h20v14H2zM2 10h20M6 15h4','M4 7h5m4 0h7M4 17h9m4 0h3M9 4v6h4V4zM13 14v6h4v-6z','M3 21h18M5 21V3h10v18m0-13h5v13M9 7h2M9 11h2m-2 4h2','M9 6l6 6-6 6','M6 9l6 6 6-6','M12 5v14M5 12h14','M6 6l12 12M6 18 18 6','M9 3h6q2 0 2 2v14q0 2-2 2H9q-2 0-2-2V5q0-2 2-2M11 18h2','M5 16h14l-1-3V9a6 6 0 0 0-12 0v4zM10 20h4','M12 2a10 10 0 1 1-.1 0M12 7v5l4 2','M5 12l5 5 9-10','M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 15h3','M4 5h16v12H9l-5 4zM8 9h8M8 13h5','M5 6h14M5 12h14M5 18h14','M5 12h14m-6-6 6 6-6 6','M4 5h16v14H4zM4 10h16M10 5v14'],
+paths=['M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z','M4 10v4m4-9v14m4-17v20m4-15v10m4-8v6','M7 3H4q-2 0-1 5 3 10 13 13 5 1 5-1v-4l-5-2-2 2q-5-2-6-6l2-2z','M15 21v-2a6 4 0 0 0-12 0v2 M13 7a4 4 0 1 0-8 0 4 4 0 0 0 8 0M17 4q6 3 0 7m1 4q4 1 3 6','M3 9l6-1 11-5v16L9 14l-6-1zM7 14l2 7h4l-2-6M9 8v6','M3 4h7v6H3z M14 14h7v6h-7z M10 7h5q3 0 3 3v4M6 10v5q0 2 3 2h5','M2 5h20v14H2zM2 10h20M6 15h4','M4 7h5m4 0h7M4 17h9m4 0h3M9 4v6h4V4zM13 14v6h4v-6z','M3 21h18M5 21V3h10v18m0-13h5v13M9 7h2M9 11h2m-2 4h2','M9 6l6 6-6 6','M6 9l6 6 6-6','M12 5v14M5 12h14','M6 6l12 12M6 18 18 6','M9 3h6q2 0 2 2v14q0 2-2 2H9q-2 0-2-2V5q0-2 2-2M11 18h2','M5 16h14l-1-3V9a6 6 0 0 0-12 0v4zM10 20h4','M12 2a10 10 0 1 1-.1 0M12 7v5l4 2','M5 12l5 5 9-10','M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 15h3','M4 5h16v12H9l-5 4zM8 9h8M8 13h5','M5 6h14M5 12h14M5 18h14','M5 12h14m-6-6 6 6-6 6','M4 5h16v14H4zM4 10h16M10 5v14','M3 3v18h18M7 16v-5m5 5V7m5 9v-8'],
 ic=i=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[i]}"/></svg>`,
 brand=`<svg viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#3555d9"/><path d="M7 12v5m5-8v14m6-9v14m6-18v12m5-14v7" stroke="white" stroke-width="3" stroke-linecap="round"/></svg>`,
 btn=(name,fn,c='',i)=>`<button type="button" class="${c}" data-action="${fn}">${i==null?'':ic(i)}${name}</button>`,
@@ -13,9 +13,9 @@ sel=(title,key,list,v)=>`<label>${title}<select name="${key}">${list.map((x,i)=>
 check=(label,k,v)=>`<label><input name="${k}" type="checkbox" ${v?'checked':''}>${label}</label>`,
 info=(s,c='')=>`<div class="feature ${c}">${s}</div>`,card=s=>`<section class="card inner">${s}</section>`,empty=s=>`<div class="empty">${s}</div>`,head=(s,p,b='')=>`<div class="row pagehead"><div><h1>${s}</h1><p class="sub">${p}</p></div>${b}</div>`,
 
-titles=['Overview','AI agents','Calls','Leads','Campaigns','Automations','Billing','Settings','Inbox'],
-// Sidebar order and icons by page number. Inbox (page 8) sits under Overview.
-order=[0,8,1,2,3,4,5,6,7], icons=[0,1,2,3,4,5,6,7,17],
+titles=['Overview','AI agents','Calls','Leads','Campaigns','Automations','Billing','Settings','Inbox','Reports'],
+// Sidebar order and icons by page number. Inbox (page 8) sits under Overview; Reports (page 9) opens Operations.
+order=[0,8,1,2,3,9,4,5,6,7], icons=[0,1,2,3,4,5,6,7,17,22],
 mobileTabs=[['Home',0,0],['Inbox',8,17],['Calls',2,2],['Leads',3,3]],
 // Languages, outcomes, actions and templates come from the workspace's solution catalog.
 outcomes=()=>Object.keys(t.solution.outcomes), languages=()=>t.solution.languages, actions=()=>t.solution.actions,
@@ -182,7 +182,7 @@ function spaces(){
 // Shared shell with desktop and phone navigation
 function nav(){
     const admin=account.operator?btn('Platform admin','admin','navbtn',8):'';
-    return order.map(i=>!owner()&&[4,5,6].includes(i)?'':(i===4||i===7?`<div class="section eyebrow">${i===4?'Operations':'Manage'}</div>`:'')+
+    return order.map(i=>!owner()&&[4,5,6].includes(i)?'':(i===9||i===7?`<div class="section eyebrow">${i===9?'Operations':'Manage'}</div>`:'')+
         btn(titles[i],'go:'+i,'navbtn '+(page===i?'on':''),icons[i])).join('')+admin;
 }
 async function go(i){
@@ -197,7 +197,7 @@ async function go(i){
         <div class="mob">${btn(`<span class="brand">${brand}<span class="mobname">${esc(ws.name)}</span></span>`+ic(10),'spaces','ghost')}</div>
         <div class="line">${pill('Pilot','amber')}${btn('Refresh','refresh','ghost desktop')}${btn(initial(account.name),'spaces','avatar')}</div></header>
         <div class="content">${ws.held?'<div class="notice">Practice suspended by the platform operator.</div>':ws.paused?'<div class="notice">Workspace paused. An owner can resume calls in Settings.</div>':''}
-        ${[overview,agents,calls,leads,campaigns,automations,billing,settings,inbox][page]()}</div></main>
+        ${[overview,agents,calls,leads,campaigns,automations,billing,settings,inbox,reports][page]()}</div></main>
         <div class="mobilebar mob">${mobileTabs.map(([n,p,i])=>btn(n,'go:'+p,page===p?'on':'',i)).join('')+
             btn('More','more',mobileTabs.some(([,p])=>p===page)?'':'on',19)}</div>`;
     if($('search')) $('search').oninput=e=>{
@@ -205,6 +205,7 @@ async function go(i){
         $('rows').innerHTML=page===3?leadRows():callRows(t.calls);
     };
     if(page===8) await loadInbox();
+    if(page===9) await loadReports();
 }
 // Call activity, tasks and CRM
 function overview(){
@@ -537,6 +538,104 @@ async function copy(){
     try{await navigator.clipboard.writeText(box.value);notify('Message copied')}
     catch{box.select?.();notify('Copy is unavailable here. The message is selected for copying.')}
 }
+// Reports. Every number comes from /reports, which counts stored records; this page only draws them.
+let report={preset:'7',from:'',to:''},reportLoads=0;
+const istDay=(d=0)=>new Date(Date.now()+19800000+d*86400000).toISOString().slice(0,10),
+    presets={'7':'7 days','30':'30 days',month:'This month'},
+    reasons={no_opt_in:'no opt-in',do_not_contact:'do not contact',no_phone:'no phone',paused:'paused',campaign_stopped:'campaign stopped',
+        phone_changed:'phone changed',outside_hours:'outside calling hours',not_recorded:'reason not recorded'},
+    dayName=d=>new Date(d+'T00:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'UTC'}),
+    pct=x=>x==null?'—':(100*x).toFixed(1).replace(/\.0$/,'')+'%',
+    span=s=>s==null?'—':s<60?Math.round(s)+' s':s<3600?Math.round(s/60)+' min':s<86400?(s/3600).toFixed(1)+' h':(s/86400).toFixed(1)+' days',
+    reportQuery=()=>new URLSearchParams({from:report.from,to:report.to}).toString(),
+    numbers=(caption,cols,list)=>`<details class="sm"><summary class="tiny">Show daily numbers</summary><div class="scrollx" tabindex="0" role="region" aria-label="${caption}">
+        <table class="numbers"><caption class="sr">${caption}</caption><thead><tr><th scope="col">Day</th>${cols.map(c=>`<th scope="col">${c}</th>`).join('')}</tr></thead>
+        <tbody>${list.map(([d,...v])=>`<tr><th scope="row">${esc(dayName(d))}</th>${v.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`,
+    frame=(max,svg,daily)=>`<div class="chart"><div class="axis" aria-hidden="true">${[4,3,2,1,0].map(j=>`<span>${max*j/4}</span>`).join('')}</div>
+        <div><div class="barzone">${svg}</div><div class="row tiny sm" aria-hidden="true">${[...new Set([daily[0],daily[daily.length>>1],daily.at(-1)].map(d=>d.day))]
+        .map(d=>`<span>${esc(dayName(d))}</span>`).join('')}</div></div></div>`;
+function setRange(k){
+    const before=report;
+    if(k==='custom'){
+        const from=$('repfrom').value,to=$('repto').value;
+        if(!from||!to)throw Error('Choose a start and an end date');
+        if(from>to)throw Error('The start date is after the end date');
+        report={preset:'custom',from,to};
+    }else report={preset:k,from:k==='month'?istDay().slice(0,8)+'01':istDay(k==='30'?-29:-6),to:istDay()};
+    return loadReports(true).catch(error=>{report=before;throw error});
+}
+function reports(){
+    if(!report.from)report={preset:'7',from:istDay(-6),to:istDay()};
+    return head('Reports','Counted from recorded calls, follow-ups and the minutes ledger · IST days',`<a class="link" id="reportcsv" href="${base()}/reports.csv?${reportQuery()}" download>Export CSV</a>`)+
+        `<div class="filter" id="reportrange" role="group" aria-label="Date range"></div>
+        <div class="filter range"><label>From<input id="repfrom" type="date" value="${esc(report.from)}"></label>
+        <label>To<input id="repto" type="date" value="${esc(report.to)}"></label>${btn('Apply dates','range:custom')}</div>
+        <p class="sub" id="reportnote" aria-live="polite">Loading reports…</p><div id="reportbody"></div>`;
+}
+async function loadReports(moved){
+    const query=reportQuery(), mine=++reportLoads, r=await api(base()+'/reports?'+query);
+    if(mine!==reportLoads||page!==9)return;  // a newer range has its own load
+    $('reportrange').innerHTML=Object.entries(presets).map(([k,n])=>
+        `<button type="button" class="${report.preset===k?'primary':''}" aria-pressed="${report.preset===k}" data-action="range:${k}">${n}</button>`).join('');
+    $('repfrom').value=r.range.from; $('repto').value=r.range.to;
+    $('reportcsv').href=base()+'/reports.csv?'+query;
+    $('reportnote').textContent=`${dayName(r.range.from)} – ${dayName(r.range.to)} ${r.range.to.slice(0,4)} · ${r.range.days} ${r.range.days===1?'day':'days'} · Asia/Kolkata`;
+    $('reportbody').innerHTML=reportBody(r);
+    if(moved)$('reportrange').querySelector('[aria-pressed="true"]')?.focus();
+}
+function reportBody(r){
+    const c=r.calls,f=r.followups,m=r.money,jobs=Object.entries(r.whatsapp).map(([name,calls])=>({name,calls}));
+    const tiles=[['Calls',c.total,`${c.practice} practice · ${c.live} live`,2,'blue'],['Escalated',pct(c.escalation_rate),`${c.escalated} of ${c.total} calls`,14,'red'],
+        ['Follow-ups resolved',`${f.resolved} of ${f.created}`,`${f.open} open · ${f.overdue} overdue`,16,'green'],['Minutes used',dur(r.minutes.used_seconds)+' min','Debited for calls, min:sec',15,'amber']];
+    const measured=f.measured<f.resolved?` ${f.resolved-f.measured} resolved before times were recorded are left out.`:'';
+    return `<div class="metrics">${tiles.map(([n,v,note,i,col])=>`<div class="card metric"><div class="line">${tile(i,col)}<span class="muted">${n}</span></div>
+        <div class="row big number">${esc(v)}</div><p class="tiny">${esc(note)}</p></div>`).join('')}</div>
+        <div class="two sp">${card('<h2>Calls per day</h2><p class="sub">Practice and live calls by the IST day they were recorded</p>'+callChart(c.daily))}
+        ${card('<h2>Minutes used per day</h2><p class="sub">Call debits from the minutes ledger</p>'+minuteChart(r.minutes.daily))}</div>
+        <div class="two sp">${card('<h2>Calls by outcome</h2><p class="sub">Count and share of calls</p>'+hbars(c.outcomes,c.total))}
+        ${card('<h2>Calls by language</h2><p class="sub">Count and share of calls</p>'+hbars(c.languages,c.total))}</div>
+        <div class="two sp">${card(`<h2>Follow-up response</h2><p class="sub">Follow-ups from calls in this range, as they stand now</p>
+            ${item('Created','One per call whose outcome has a next step',pill(f.created))}${item('Resolved','Marked completed',pill(f.resolved,'green'))}
+            ${item('Still open','Not completed yet',pill(f.open,'amber'))}${item('Overdue','Open and past the due time',pill(f.overdue,'red'))}
+            ${item('Median time to resolve','From the call to the follow-up being completed',pill(span(f.median_seconds)))}
+            ${item('90th percentile','Nine in ten were resolved within this time',pill(span(f.p90_seconds)))}
+            <p class="tiny sm">Measured on ${f.measured} resolved follow-ups.${measured}</p>`)}
+        ${card('<h2>WhatsApp jobs</h2><p class="sub">Status of WhatsApp actions queued after calls in this range</p>'+hbars(jobs,jobs.reduce((a,j)=>a+j.calls,0)))}</div>
+        ${m?`<div class="card inner sp"><h2>Purchases</h2><p class="sub">Paid orders in this range · owners only</p>
+            ${item('Minutes bought','Credited by paid orders; trial minutes are not included',pill(dur(m.seconds_bought)+' min'))}
+            ${item('Paid orders','Test or practice payments',pill(m.paid_orders))}${item('Order total','Sum of paid orders',pill(money(m.paid_paise)))}</div>`:''}
+        <div class="card inner sp"><h2>Campaigns</h2><p class="sub">Campaigns created in this range · each contact as it stands now</p>${campaignTable(r.campaigns)}</div>`;
+}
+function hbars(list,total){
+    if(!list.length)return empty('Nothing recorded in this range.');
+    return '<ul class="hbars">'+list.map(x=>`<li><div class="row"><span>${esc(x.name)}${x.current===false?' '+pill('Removed',''):''}</span>
+        <b class="number">${x.calls} · ${pct(x.calls/total)}</b></div><span class="track" aria-hidden="true"><i style="width:${(100*x.calls/total).toFixed(1)}%"></i></span></li>`).join('')+'</ul>';
+}
+function callChart(daily){
+    const total=daily.map(d=>d.practice+d.live), max=Math.max(4,Math.ceil(Math.max(...total)/4)*4), w=100/daily.length;
+    const svg=`<svg class="plot" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Bar chart of calls per day: ${total.reduce((a,b)=>a+b,0)} calls in ${daily.length} days. The daily numbers are in the table below.">`+
+        daily.map((d,i)=>{const x=(i*w+w*.15).toFixed(3),bw=(w*.7).toFixed(3),hp=100*d.practice/max,hl=100*d.live/max,
+            bar=(y,h,color)=>h?`<rect x="${x}" y="${(100-y-h).toFixed(3)}" width="${bw}" height="${h.toFixed(3)}" fill="${color}" stroke="#fff" vector-effect="non-scaling-stroke"/>`:'';
+            return `<g><title>${esc(dayName(d.day))}: ${d.practice} practice, ${d.live} live</title>${bar(0,hp,'#4662dc')}${bar(hp,hl,'#067555')}</g>`}).join('')+'</svg>';
+    return frame(max,svg,daily)+`<div class="legend tiny"><span><i class="key" style="background:#4662dc"></i>Practice</span><span><i class="key" style="background:#067555"></i>Live</span></div>`+
+        numbers('Calls per day',['Practice','Live'],daily.map(d=>[d.day,d.practice,d.live]));
+}
+function minuteChart(daily){
+    const mins=daily.map(d=>d.seconds/60), max=Math.max(4,Math.ceil(Math.max(...mins)/4)*4), n=daily.length;
+    const pts=(n===1?[[0,mins[0]],[100,mins[0]]]:mins.map((v,i)=>[100*i/(n-1),v])).map(([x,v])=>x.toFixed(3)+','+(100-100*v/max).toFixed(3)).join(' ');
+    const svg=`<svg class="plot" viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Line chart of minutes used per day: ${dur(daily.reduce((a,d)=>a+d.seconds,0))} minutes in ${n} days. The daily numbers are in the table below.">
+        <polygon points="0,100 ${pts} 100,100" fill="#edf1ff"/><polyline points="${pts}" fill="none" stroke="#3555d9" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+    return frame(max,svg,daily)+numbers('Minutes used per day',['Minutes (min:sec)'],daily.map(d=>[d.day,dur(d.seconds)]));
+}
+function campaignTable(list){
+    if(!list.length)return empty('No campaigns created in this range.');
+    const cols=['Contacts','Dialed','Completed','Not reached','Queued','Excluded'];
+    return `<div class="scrollx" tabindex="0" role="region" aria-label="Campaign results"><table class="numbers stacked"><caption class="sr">Campaign results</caption>
+        <thead><tr><th scope="col">Campaign</th>${cols.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>`+
+        list.map(c=>`<tr><th scope="row">${esc(c.name)}<small>${badge(c.status)} ${esc(c.language)}</small></th>${[c.audience,c.dialed,c.done,c.unreached,c.queued].map((v,i)=>`<td data-label="${cols[i]}">${esc(v)}</td>`).join('')}
+            <td data-label="Excluded">${esc(c.excluded)}${c.excluded?`<small>${Object.entries(c.excluded_by).map(([k,n])=>esc(Object.hasOwn(reasons,k)?reasons[k]:k)+' '+esc(n)).join(', ')}</small>`:''}</td></tr>`).join('')+
+        '</tbody></table></div>';
+}
 // Message rules. The preview comes from the server so it renders exactly like queued messages.
 const fields=['name','business','agent','next_step','due'];
 function editRule(id){
@@ -612,6 +711,7 @@ const handlers={
     template:i=>editAgent('',i),agent:editAgent,lead:editLead,test,detail,task:editTask,
     tasks:()=>panel('Follow-ups',tasksHTML(t.tasks)),campaign,batch,
     results:id=>panel('Campaign results',callRows(t.calls.filter(c=>c.campaign===id))),
+    range:setRange,
     rules,rule:editRule,delrule:deleteRule,chip,preview,resolve,draft,copy,tab:k=>{view.tab=k;view.shown=50;return loadInbox()},inboxmore:()=>{view.shown=Math.min(200,view.shown+50);return loadInbox()},job:id=>panel('Practice delivery',info('Simulate an acknowledgement or retryable failure. No message will leave the app.')+
         btn('Simulate delivery','deliver:'+id+':ok','primary')+btn('Simulate failure','deliver:'+id+':fail')),
     deliver:async(id,result)=>{const j=await post('/jobs/'+id+'/practice',{success:result==='ok'});await refresh(5,'Action '+j.status)},

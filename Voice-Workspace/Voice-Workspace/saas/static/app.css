@@ -335,3 +335,29 @@ textarea.draft{min-height:150px}
 .chip{border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:13px;font-weight:500;background:var(--pale);color:var(--blue)}
 .codes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}
 .codes code{display:block;padding:8px;border-radius:8px;background:var(--pale);font-size:15px;text-align:center}
+/* Reports */
+.range{align-items:flex-end}
+.range label{flex:1;min-width:140px;max-width:220px}
+.range input{max-width:none}
+.barzone .plot{position:relative;width:100%;height:100%;overflow:visible}
+.hbars{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:12px}
+.hbars .row{font-size:14px}
+.hbars .track{margin:6px 0 0}
+.scrollx{overflow-x:auto;max-width:100%}
+.scrollx:focus-visible{outline:3px solid #9db8ff}
+.numbers{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.numbers th,.numbers td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-weight:400}
+.numbers thead th{color:var(--muted);font-size:13px;font-weight:600}
+.numbers th:first-child{text-align:left;white-space:normal;min-width:120px}
+.numbers tbody th{font-weight:600}
+.numbers small{display:block;margin-top:3px;font-size:12px;white-space:normal}
+.numbers tr:last-child>*{border-bottom:0}
+#reportnote{margin-bottom:14px}
+#reportcsv{white-space:nowrap}
+@container desk (max-width:740px){.stacked thead{display:none}
+.stacked tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 10px;padding:12px 0;border-bottom:1px solid var(--line)}
+.stacked tr:last-child{border-bottom:0}
+.stacked tbody th{grid-column:1/-1}
+.stacked th,.stacked td{border:0;padding:0;text-align:left;white-space:normal}
+.stacked td::before{content:attr(data-label);display:block;color:var(--muted);font-size:12px}
+}
