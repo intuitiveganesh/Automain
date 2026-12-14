@@ -7,6 +7,7 @@ from pydantic import Field, StringConstraints
 
 import automation
 import billing
+import connectors
 import knowledge
 import solutions
 from core import (PREFIX, Input, Label, Language, Note, Text, audit, do_not_contact, masked, member, now, once,
@@ -111,9 +112,14 @@ def snapshot(request: Request, space: str):
                                sum(a.state='done') done,sum(a.state='excluded') excluded FROM campaigns c
                                JOIN audience a ON c.id=a.campaign AND c.space=a.space WHERE c.space=?
                                GROUP BY c.id ORDER BY c.created DESC""", space),
-                jobs=rows(db, """SELECT j.id,j.call,j.action,j.status,j.attempts,j.due,m.body message,m.rule FROM jobs j
-                          LEFT JOIN job_messages m ON m.space=j.space AND m.job=j.id WHERE j.space=? ORDER BY j.rowid DESC""", space),
-                rules=rows(db, "SELECT * FROM rules WHERE space=? ORDER BY rowid", space),
+                jobs=rows(db, """SELECT j.id,j.call,j.action,j.status,j.attempts,j.due,m.body message,m.rule,w.reason FROM jobs j
+                          LEFT JOIN job_messages m ON m.space=j.space AND m.job=j.id
+                          LEFT JOIN wa_sends w ON w.space=j.space AND w.job=j.id WHERE j.space=? ORDER BY j.rowid DESC""", space),
+                rules=[dict(r, wa_params=json.loads(r["wa_params"] or "[]")) for r in rows(db, """SELECT r.*,
+                       t.name wa_template,t.language wa_language,t.params wa_params FROM rules r LEFT JOIN wa_templates t
+                       ON t.space=r.space AND t.rule=r.id WHERE r.space=? ORDER BY r.rowid""", space)],
+                whatsapp={"live": connectors.whatsapp_live(space),
+                          "inbound": one(db, "SELECT COUNT(*) n FROM wa_inbound WHERE space=?", space)["n"]},
                 orders=rows(db, "SELECT * FROM orders WHERE space=? ORDER BY rowid DESC", space),
                 ledger=rows(db, "SELECT * FROM ledger WHERE space=? ORDER BY rowid DESC LIMIT 100", space),
                 audit=rows(db, "SELECT * FROM audit WHERE space=? ORDER BY rowid DESC LIMIT 50", space),

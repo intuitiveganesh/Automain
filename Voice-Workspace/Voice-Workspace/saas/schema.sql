@@ -94,6 +94,19 @@ CREATE TABLE IF NOT EXISTS lead_phones(
  space TEXT, lead TEXT, phone TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(space,lead),
  FOREIGN KEY(space,lead) REFERENCES leads(space,id));
 -- End lead phone numbers.
+-- Live WhatsApp (Meta Cloud API): a rule's approved template, the values to fill it, the last send per job and
+-- inbound message IDs (for replay protection and a count; no content or sender is kept).
+CREATE TABLE IF NOT EXISTS wa_templates(
+ space TEXT, rule TEXT, name TEXT NOT NULL, language TEXT NOT NULL, params TEXT NOT NULL, PRIMARY KEY(space,rule),
+ FOREIGN KEY(space,rule) REFERENCES rules(space,id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS wa_values(
+ space TEXT, job TEXT, vals TEXT NOT NULL, PRIMARY KEY(space,job), FOREIGN KEY(space,job) REFERENCES jobs(space,id));
+CREATE TABLE IF NOT EXISTS wa_sends(
+ space TEXT, job TEXT, message TEXT UNIQUE, reason TEXT, at INTEGER NOT NULL, PRIMARY KEY(space,job),
+ FOREIGN KEY(space,job) REFERENCES jobs(space,id));
+CREATE TABLE IF NOT EXISTS wa_inbound(
+ space TEXT REFERENCES spaces, message TEXT, at INTEGER NOT NULL, PRIMARY KEY(space,message));
+-- End live WhatsApp.
 CREATE INDEX IF NOT EXISTS history ON calls(space,created DESC);
 CREATE INDEX IF NOT EXISTS due_jobs ON jobs(status,due);
 CREATE INDEX IF NOT EXISTS pending ON tasks(space,closed,due);
