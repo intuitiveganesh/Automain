@@ -1,0 +1,49 @@
+flowchart TD
+    A[AI Workforce Platform] --> B[Web Application]
+    A --> C[Mobile Application]
+    B --> D[Python Business Backend]
+    C --> D
+
+    D --> E[Multi-tenant SaaS]
+    D --> F[AI Employee Management]
+    D --> G[CRM and Billing]
+    D --> H[Automation Engine]
+
+    F --> I[Voice Engine]
+    I --> J[LiveKit]
+    I --> K[Bolna or OmniDimension]
+
+    J --> L[Plivo Telephony]
+    J --> M[Sarvam Speech]
+    J --> N[Gemini or OpenAI]
+
+    H --> O[n8n]
+    O --> P[WhatsApp and Email]
+    O --> Q[CRM and Google Sheets]
+    O --> R[Calendar and Payments]
+    O --> S[Business APIs]
+
+
+
+
+
+
+
+
+
+
+
+flowchart TD
+    A[Platform Owner / Super Admin]
+
+    A --> B[Business A - College]
+    A --> C[Business B - Clinic]
+    A --> D[Business C - Real Estate]
+
+    B --> B1[Admission Counsellor]
+    C --> C1[AI Receptionist]
+    D --> D1[AI Sales Agent]
+
+    B1 --> E[Students and Parents]
+    C1 --> F[Patients]
+    D1 --> G[Property Buyers]
