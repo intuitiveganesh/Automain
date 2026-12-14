@@ -79,12 +79,29 @@ def dial_timeout():
     return int(value)
 
 
+def hold_max():
+    """Seconds an accepted call keeps holding its minute after its local timeout, while no result has come back.
+    Default 7200, so a result lost for good cannot block calling forever; at least 300."""
+    value = os.getenv("VOICE_CP_HOLD_MAX", "7200")
+    if not re.fullmatch(r"[0-9]{1,6}", value) or int(value) < 300:
+        raise ValueError("VOICE_CP_HOLD_MAX must be whole seconds, at least 300")
+    return int(value)
+
+
+def held(db, space):
+    """Calls holding a minute of balance: those still dialing, and those the Control Plane accepted (they have a
+    remote call id) that timed out locally with no result yet, since the real call may still be running."""
+    return one(db, """SELECT count(*) n FROM live_audience WHERE space=? AND (state='dialing' OR (state='unreached'
+               AND reason='timeout' AND remote IS NOT NULL AND updated>?))""", space, now() - hold_max())["n"]
+
+
 def enabled(space):
     if os.getenv("VOICE_LIVE_CALLS") != "1":
         return False
     try:
         connectors.cp_settings(space)
         dial_timeout()
+        hold_max()
     except (KeyError, ValueError):
         return False
     return True
@@ -180,9 +197,10 @@ def unreached(db, space, tenant, data):
     return {"intent": data.intent_id, "reason": data.reason}
 
 
-def mark_unreached(db, space, intent, reason, remote=None):
+def mark_unreached(db, space, intent, reason, remote=None, at=None):
+    """at: when it became unreached (the moment of the timeout); defaults to now."""
     db.execute("UPDATE live_audience SET state='unreached',reason=?,remote=coalesce(?,remote),updated=? "
-               "WHERE space=? AND intent=?", (reason, remote, now(), space, intent["intent"]))
+               "WHERE space=? AND intent=?", (reason, remote, now() if at is None else at, space, intent["intent"]))
     db.execute("UPDATE audience SET state='unreached' WHERE space=? AND campaign=? AND lead=?",
                (space, intent["campaign"], intent["lead"]))
     audit(db, space, ACTOR, "cp.intent_unreached", intent["intent"] + "/" + reason)
@@ -190,11 +208,13 @@ def mark_unreached(db, space, intent, reason, remote=None):
 
 
 def expire(db, space):
-    """Rows dialing longer than the dial timeout with no event become unreached (timeout) and stop holding
-    balance. Run when a campaign runs and when the snapshot loads."""
+    """Rows dialing longer than the dial timeout with no event become unreached (timeout). A row the Control Plane
+    accepted keeps holding its minute until a result arrives or VOICE_CP_HOLD_MAX passes (held()). Run when a
+    campaign runs and when the snapshot loads."""
     for intent in rows(db, "SELECT * FROM live_audience WHERE space=? AND state='dialing' AND updated<=?",
                        space, now() - dial_timeout()):
-        mark_unreached(db, space, intent, "timeout")
+        # Stamp the moment it timed out, not when the app noticed, so the hold limit counts from the timeout.
+        mark_unreached(db, space, intent, "timeout", at=intent["updated"] + dial_timeout())
 
 
 def close(db, space, campaign):
@@ -246,7 +266,7 @@ def prepare(db, space, campaign):
                         WHERE a.space=? AND a.campaign=? AND a.state='queued' ORDER BY a.rowid LIMIT 10""",
                     space, campaign["id"])
     balance = billing.funds(db, space)["remaining"]
-    in_flight = one(db, "SELECT count(*) n FROM live_audience WHERE space=? AND state='dialing'", space)["n"]
+    in_flight = held(db, space)
     intents = []
     for person in audience:
         lead, number = person["lead"], phone(db, space, person["lead"])

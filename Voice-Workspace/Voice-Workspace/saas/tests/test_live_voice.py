@@ -436,13 +436,53 @@ class Unreached(Live):
         self.assertEqual(self.state()["campaigns"][0]["unreached"], 1)  # the snapshot applied the timeout
         self.assertEqual(self.query("SELECT reason FROM live_audience WHERE intent=?", intent), [{"reason": "timeout"}])
         post.return_value = reply(ACCEPTED | {"call_id": "c_live2"})
-        self.assertEqual(self.start(campaign, "third").status_code, 200)  # the hold is gone
-        self.assertEqual(post.call_count, 2)
-        # The Control Plane's real reason replaces the local timeout, and a late completion is still recorded.
+        # The Control Plane accepted the first call, so it may still be running: it keeps its minute until a result.
+        self.assertEqual(self.start(campaign, "third").status_code, 402)
+        self.assertEqual(post.call_count, 1)
+        # The Control Plane's real reason replaces the local timeout and releases the hold.
         self.assertEqual(self.deliver(self.failed(intent, "busy")).json()["reason"], "busy")
+        self.assertEqual(self.start(campaign, "fourth").status_code, 200)
+        self.assertEqual(post.call_count, 2)
+        # A late completion is still recorded.
         self.assertEqual(self.deliver(self.event(call_id="c_live1", direction="outbound", intent_id=intent)).status_code, 200)
         first = self.query("SELECT lead FROM live_audience WHERE intent=?", intent)[0]["lead"]  # dial order is not fixed
         self.assertEqual(self.audience(campaign)[first], "done")
+
+    def test_an_accepted_call_holds_its_minute_only_until_the_hold_limit(self, post):
+        second = self.lead("Second", "l-2", phone=OTHER)
+        with core.tx() as db:
+            db.execute("UPDATE grants SET remaining=100")
+        campaign, intent = self.dial(post, [self.lead_id, second])
+        os.environ["VOICE_CP_HOLD_MAX"] = "3600"
+        with core.tx() as db:
+            db.execute("UPDATE live_audience SET updated=updated-1801")
+        self.assertEqual(self.state()["campaigns"][0]["unreached"], 1)
+        post.return_value = reply(ACCEPTED | {"call_id": "c_live2"})
+        self.assertEqual(self.start(campaign, "held").status_code, 402)
+        with core.tx() as db:  # no result ever came back: after the hold limit the minute is released
+            db.execute("UPDATE live_audience SET updated=updated-3601 WHERE intent=?", (intent,))
+        self.assertEqual(self.start(campaign, "released").status_code, 200)
+
+    def test_the_hold_limit_counts_from_the_timeout_not_from_when_it_was_noticed(self, post):
+        second = self.lead("Second", "l-2", phone=OTHER)
+        with core.tx() as db:
+            db.execute("UPDATE grants SET remaining=100")
+        campaign, intent = self.dial(post, [self.lead_id, second])
+        os.environ["VOICE_CP_HOLD_MAX"] = "3600"
+        with core.tx() as db:  # nobody looked for a long time: the call timed out 1800 s after dialing, long ago
+            db.execute("UPDATE live_audience SET updated=updated-1800-3601 WHERE intent=?", (intent,))
+        post.return_value = reply(ACCEPTED | {"call_id": "c_live2"})
+        self.assertEqual(self.start(campaign, "late").status_code, 200)  # the hold limit has already passed
+
+    def test_a_call_never_accepted_holds_nothing_after_the_timeout(self, post):
+        second = self.lead("Second", "l-2", phone=OTHER)
+        with core.tx() as db:
+            db.execute("UPDATE grants SET remaining=100")
+        campaign, intent = self.dial(post, [self.lead_id, second])
+        with core.tx() as db:  # as if the Control Plane never answered with a call id
+            db.execute("UPDATE live_audience SET remote=NULL, updated=updated-1801 WHERE intent=?", (intent,))
+        post.return_value = reply(ACCEPTED | {"call_id": "c_live2"})
+        self.assertEqual(self.start(campaign, "go").status_code, 200)
 
     def test_timeout_also_applies_when_a_campaign_runs(self, post):
         campaign, intent = self.dial(post, [self.lead_id, self.lead("Second", "l-2", phone=OTHER)])
@@ -458,6 +498,12 @@ class Unreached(Live):
         for bad in ("299", "abc", "-5", "1e3"):
             os.environ["VOICE_CP_DIAL_TIMEOUT"] = bad
             self.assertFalse(self.state()["live_calls"], bad)
+        os.environ["VOICE_CP_DIAL_TIMEOUT"] = "1800"
+        for bad in ("299", "abc", "-5", "1e3"):
+            os.environ["VOICE_CP_HOLD_MAX"] = bad
+            self.assertFalse(self.state()["live_calls"], "hold " + bad)
+        os.environ["VOICE_CP_HOLD_MAX"] = "7200"
+        self.assertTrue(self.state()["live_calls"])
         os.environ["VOICE_CP_DIAL_TIMEOUT"] = "600"
         self.assertTrue(self.state()["live_calls"])
 

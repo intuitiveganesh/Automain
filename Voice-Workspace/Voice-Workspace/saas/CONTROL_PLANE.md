@@ -148,7 +148,7 @@ No other fields. The app marks the audience row `unreached` with the reason, rec
 
 ### Dial timeout
 
-When a campaign runs and when the workspace snapshot loads, rows still `dialing` more than `VOICE_CP_DIAL_TIMEOUT` seconds after their last update become `unreached` with reason `timeout` and stop holding balance. A later `call.failed` replaces `timeout` with the real reason.
+When a campaign runs and when the workspace snapshot loads, rows still `dialing` more than `VOICE_CP_DIAL_TIMEOUT` seconds after their last update become `unreached` with reason `timeout`. A row the Control Plane never accepted (no remote call id) stops holding balance at once. A row it did accept may still be a live call, so it keeps holding its minute until its `call.completed` or `call.failed` arrives, or until `VOICE_CP_HOLD_MAX` seconds (default 7200, at least 300) have passed since it timed out with no result. A later `call.failed` replaces `timeout` with the real reason.
 
 A `call.completed` that arrives for an `unreached` row (timed out or failed) is still recorded and billed, because the call happened, and the row becomes `done`.
 
