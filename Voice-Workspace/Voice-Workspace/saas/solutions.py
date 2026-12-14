@@ -154,7 +154,12 @@ def prices():
 
 def resolve(db, space):
     row = db.execute("SELECT pack,config,version FROM solutions WHERE space=?", (space,)).fetchone()
-    data = merged(row["pack"] if row else "default")
+    stored = row["pack"] if row else "default"
+    # A pack file removed after workspaces chose it must not lock them out: use the general catalog.
+    known = stored == "default" or stored in catalog()[1]
+    data = merged(stored if known else "default")
+    if not known:
+        data["pack"], data["pack_name"] = stored, "General (pack unavailable)"
     config = json.loads(row["config"]) if row else {}
     data.update({k: config[k] for k in ("languages", "outcomes") if k in config})
     data["version"] = row["version"] if row else 0

@@ -90,6 +90,15 @@ class Solutions(Base):
         detail = self.client.get(url + "/calls/" + self.state(url)["calls"][0]["id"]).json()
         self.assertEqual(detail["transcript"][1], solutions.GENERIC_PROMPT)
 
+    def test_missing_pack_file_falls_back(self):
+        url = self.clinic()
+        (self.dir / "packs" / "clinic.json").rename(self.dir / "clinic.json.off")
+        solutions._load.cache_clear()
+        sol = self.state(url)["solution"]
+        self.assertEqual((sol["pack"], sol["pack_name"]), ("clinic", "General (pack unavailable)"))
+        self.assertNotIn("Rescheduled", sol["outcomes"])
+        self.assertEqual(self.call(url).status_code, 200)
+
     def test_unknown_names_rejected(self):
         self.assertEqual(self.call(self.url, language="Klingon").status_code, 422)
         self.assertEqual(self.call(self.url, outcome="Rescheduled").status_code, 422)
