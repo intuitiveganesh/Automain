@@ -38,7 +38,7 @@
         "sendBody": true,
         "specifyBody": "json",
         "options": {
-          "timeout": 10000
+          "timeout": 2500
         },
         "url": "https://api.hubapi.com/crm/v3/objects/contacts/batch/upsert",
         "jsonBody": "={{ JSON.stringify($json.contact) }}"
@@ -66,7 +66,7 @@
         "sendBody": true,
         "specifyBody": "json",
         "options": {
-          "timeout": 10000
+          "timeout": 2500
         },
         "url": "https://api.hubapi.com/crm/v3/objects/notes",
         "jsonBody": "={{ JSON.stringify(Object.assign({ associations: [{ to: { id: $json.results[0].id }, types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: 202 }] }] }, $('Build HubSpot requests').first().json.note)) }}"
@@ -124,7 +124,8 @@
   },
   "settings": {
     "executionOrder": "v1",
-    "saveManualExecutions": false
+    "saveManualExecutions": false,
+    "executionTimeout": 120
   },
   "pinData": {},
   "tags": [],

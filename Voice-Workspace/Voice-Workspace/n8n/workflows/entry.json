@@ -25,7 +25,7 @@
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// Verify the app's signed post-call event (saas/connectors.py run_job) before anything is written.\n// Needs NODE_FUNCTION_ALLOW_BUILTIN=crypto, VOICE_N8N_SECRET and VOICE_N8N_SPACE, and the Webhook's Raw Body option.\nconst crypto = require('crypto');\nconst MAX_AGE = 300;                 // seconds; older or further ahead than this is refused\nconst KEEP = 7 * 24 * 3600;          // accepted action ids are remembered this long (app retries end after ~90 min)\nconst reject = (status, error) => [{ json: { verdict: 'reject', status, error } }];\n\nconst secret = $env.VOICE_N8N_SECRET || '';\nconst space = $env.VOICE_N8N_SPACE || '';\nif (secret.length < 16 || !space) return reject(500, 'receiver not configured');\n\nconst item = $input.first();\nconst headers = item.json.headers || {};\nif (!item.binary || !item.binary.data) return reject(500, 'raw body missing: turn on the Webhook Raw Body option');\nconst raw = await this.helpers.getBinaryDataBuffer(0, 'data');   // the exact bytes the app signed\n\nconst ts = String(headers['x-voice-time'] || '');\nconst given = String(headers['x-voice-signature'] || '');\nif (!/^[0-9]{1,12}$/.test(ts) || !/^sha256=[0-9a-f]{64}$/.test(given)) return reject(401, 'missing or malformed signature');\nconst age = Math.floor(Date.now() / 1000) - Number(ts);\nif (age > MAX_AGE || age < -MAX_AGE) return reject(401, 'stale timestamp');\nconst expected = crypto.createHmac('sha256', secret).update(ts + '.').update(raw).digest();\nif (!crypto.timingSafeEqual(expected, Buffer.from(given.slice(7), 'hex'))) return reject(401, 'bad signature');\n\nlet p;\ntry { p = JSON.parse(raw.toString('utf8')); } catch (e) { return reject(400, 'body is not JSON'); }\nif (!p || p.event !== 'call.completed' || p.version !== 2) return reject(400, 'unsupported event or version');\nif (p.workspace_id !== space) return reject(403, 'workspace not bound to this receiver');\nif (typeof p.practice !== 'boolean' || typeof p.action !== 'string') return reject(400, 'bad payload');\nif (!/^[A-Za-z0-9_-]{1,64}$/.test(String(p.action_id)) || headers['idempotency-key'] !== p.action_id)\n  return reject(400, 'action id and Idempotency-Key differ');\n\n// Replay protection: action ids already delivered live in this workflow's static data (\"Mark accepted\" adds them).\n// A repeat is answered with the same acknowledgement and writes nothing again.\nconst store = $getWorkflowStaticData('global');\nstore.accepted = store.accepted || {};\nconst now = Math.floor(Date.now() / 1000);\nfor (const [id, at] of Object.entries(store.accepted)) if (now - at > KEEP) delete store.accepted[id];\nif (store.accepted[p.action_id]) return [{ json: { verdict: 'duplicate', action_id: p.action_id } }];\nreturn [{ json: { ...p, verdict: 'ok' } }];\n"
+        "jsCode": "// Verify the app's signed post-call event (saas/connectors.py run_job) before anything is written.\n// Needs NODE_FUNCTION_ALLOW_BUILTIN=crypto, VOICE_N8N_SECRET and VOICE_N8N_SPACE, and the Webhook's Raw Body option.\nconst crypto = require('crypto');\nconst MAX_AGE = 300;                 // seconds; older or further ahead than this is refused\nconst reject = (status, error) => [{ json: { verdict: 'reject', status, error } }];\n\nconst secret = $env.VOICE_N8N_SECRET || '';\nconst space = $env.VOICE_N8N_SPACE || '';\nif (secret.length < 16 || !space) return reject(500, 'receiver not configured');\n\nconst item = $input.first();\nconst headers = item.json.headers || {};\nif (!item.binary || !item.binary.data) return reject(500, 'raw body missing: turn on the Webhook Raw Body option');\nconst raw = await this.helpers.getBinaryDataBuffer(0, 'data');   // the exact bytes the app signed\n\nconst ts = String(headers['x-voice-time'] || '');\nconst given = String(headers['x-voice-signature'] || '');\nif (!/^[0-9]{1,12}$/.test(ts) || !/^sha256=[0-9a-f]{64}$/.test(given)) return reject(401, 'missing or malformed signature');\nconst age = Math.floor(Date.now() / 1000) - Number(ts);\nif (age > MAX_AGE || age < -MAX_AGE) return reject(401, 'stale timestamp');\nconst expected = crypto.createHmac('sha256', secret).update(ts + '.').update(raw).digest();\nif (!crypto.timingSafeEqual(expected, Buffer.from(given.slice(7), 'hex'))) return reject(401, 'bad signature');\n\nlet p;\ntry { p = JSON.parse(raw.toString('utf8')); } catch (e) { return reject(400, 'body is not JSON'); }\nif (!p || p.event !== 'call.completed' || p.version !== 2) return reject(400, 'unsupported event or version');\nif (p.workspace_id !== space) return reject(403, 'workspace not bound to this receiver');\nif (typeof p.practice !== 'boolean' || typeof p.action !== 'string') return reject(400, 'bad payload');\nif (!/^[A-Za-z0-9_-]{1,64}$/.test(String(p.action_id)) || headers['idempotency-key'] !== p.action_id)\n  return reject(400, 'action id and Idempotency-Key differ');\n\nif (!p.practice && !['sheets', 'crm', 'calendar', 'email'].includes(p.action)) return reject(422, 'unsupported action');\n// Replay protection is the Postgres claim that follows (table voice_deliveries), not workflow static data.\nreturn [{ json: { ...p, verdict: 'ok' } }];\n"
       },
       "id": "aeb16b21-610d-554b-860c-fa9e541916b3",
       "name": "Verify signature",
@@ -34,6 +34,94 @@
       "position": [
         220,
         300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1df32d57-e19d-5f01-82e3-c5f03653e34a",
+              "leftValue": "={{ $json.verdict }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "ok"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "762dd5e8-7d94-586c-8498-26b459c1791e",
+      "name": "Verified?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: $json.error }) }}",
+        "options": {
+          "responseCode": "={{ $json.status }}"
+        }
+      },
+      "id": "948c57d5-fc71-5884-9cda-2ae0a5e626d9",
+      "name": "Respond rejected",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH claim AS (\n  INSERT INTO voice_deliveries AS d (action_id, claimed_at) VALUES ($1, now())\n  ON CONFLICT (action_id) DO UPDATE SET claimed_at = now(), attempts = d.attempts + 1\n  WHERE d.done_at IS NULL AND (d.claimed_at IS NULL OR d.claimed_at < now() - interval '300 seconds')\n  RETURNING 1)\nSELECT CASE WHEN EXISTS (SELECT 1 FROM claim) THEN 'claimed'\n            WHEN EXISTS (SELECT 1 FROM voice_deliveries WHERE action_id = $1 AND done_at IS NOT NULL) THEN 'done'\n            ELSE 'busy' END AS state",
+        "options": {
+          "queryReplacement": "={{ $json.action_id }}"
+        }
+      },
+      "id": "6a486a09-a83f-5aba-91ae-c0a0863c3d26",
+      "name": "Claim action",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        660,
+        200
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_ME",
+          "name": "Postgres (voice receiver)"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// The payload plus the claim: claimed (write now), done (answer, no write) or busy (in flight).\nreturn [{ json: { ...$('Verify signature').first().json, claim: $json.state } }];"
+      },
+      "id": "2da6d44d-1ac3-5694-a42a-1ef070fcb653",
+      "name": "Claim result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        200
       ]
     },
     {
@@ -50,19 +138,19 @@
                 },
                 "conditions": [
                   {
-                    "id": "a8d58b1c-858f-5b05-a703-9a59d2dc4cf5",
-                    "leftValue": "={{ $json.verdict }}",
+                    "id": "e4d11a43-7547-57cc-8e11-f4824e7186a7",
+                    "leftValue": "={{ $json.claim }}",
                     "operator": {
                       "type": "string",
                       "operation": "equals"
                     },
-                    "rightValue": "reject"
+                    "rightValue": "done"
                   }
                 ],
                 "combinator": "and"
               },
               "renameOutput": true,
-              "outputKey": "reject"
+              "outputKey": "done"
             },
             {
               "conditions": {
@@ -74,19 +162,19 @@
                 },
                 "conditions": [
                   {
-                    "id": "3ddc574c-ed6c-5344-b7d0-5f5205cf436e",
-                    "leftValue": "={{ $json.verdict }}",
+                    "id": "b3626a6f-d5bb-5143-ac4e-55f992ee17f6",
+                    "leftValue": "={{ $json.claim }}",
                     "operator": {
                       "type": "string",
                       "operation": "equals"
                     },
-                    "rightValue": "duplicate"
+                    "rightValue": "busy"
                   }
                 ],
                 "combinator": "and"
               },
               "renameOutput": true,
-              "outputKey": "duplicate"
+              "outputKey": "busy"
             },
             {
               "conditions": {
@@ -213,7 +301,7 @@
         },
         "options": {
           "fallbackOutput": "extra",
-          "renameFallbackOutput": "unsupported action"
+          "renameFallbackOutput": "unexpected"
         }
       },
       "id": "93fad4cc-4a72-57d7-af1b-ec47dd4d8f89",
@@ -221,24 +309,24 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
       "position": [
-        440,
-        300
+        1100,
+        200
       ]
     },
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ error: $json.error }) }}",
+        "responseBody": "={{ JSON.stringify({ error: \"delivery in progress\" }) }}",
         "options": {
-          "responseCode": "={{ $json.status }}"
+          "responseCode": 409
         }
       },
-      "id": "948c57d5-fc71-5884-9cda-2ae0a5e626d9",
-      "name": "Respond rejected",
+      "id": "477e31dd-0a31-5869-8eea-ddfe6b7f8780",
+      "name": "Respond busy",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        700,
+        1360,
         0
       ]
     },
@@ -266,8 +354,8 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        700,
-        300
+        1360,
+        200
       ],
       "onError": "continueErrorOutput"
     },
@@ -295,8 +383,8 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        700,
-        450
+        1360,
+        350
       ],
       "onError": "continueErrorOutput"
     },
@@ -324,8 +412,8 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        700,
-        600
+        1360,
+        500
       ],
       "onError": "continueErrorOutput"
     },
@@ -353,46 +441,39 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        700,
-        750
+        1360,
+        650
       ],
       "onError": "continueErrorOutput"
     },
     {
       "parameters": {
-        "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ error: \"unsupported action\" }) }}",
+        "operation": "executeQuery",
+        "query": "UPDATE voice_deliveries SET done_at = now() WHERE action_id = $1 AND done_at IS NULL RETURNING action_id",
         "options": {
-          "responseCode": 422
+          "queryReplacement": "={{ $('Verify signature').first().json.action_id }}"
         }
       },
-      "id": "220cadb0-cc40-5b5a-83b6-7342e80d7287",
-      "name": "Respond unsupported",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.1,
+      "id": "fc484b2f-3c93-54c4-9d89-9a06ee72503e",
+      "name": "Mark done",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
       "position": [
-        700,
-        900
-      ]
-    },
-    {
-      "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "// Runs only after the destination write succeeded (or for a repeat of one that did): remember the action id.\nconst id = $('Verify signature').first().json.action_id;\nconst store = $getWorkflowStaticData('global');\nstore.accepted = store.accepted || {};\nstore.accepted[id] = store.accepted[id] || Math.floor(Date.now() / 1000);\nreturn [{ json: { accepted: id } }];\n"
-      },
-      "id": "24d70351-0e61-51c7-812f-aac17de1c696",
-      "name": "Mark accepted",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        960,
+        1620,
         200
-      ]
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_ME",
+          "name": "Postgres (voice receiver)"
+        }
+      },
+      "alwaysOutputData": true
     },
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ accepted: $json.accepted }) }}",
+        "responseBody": "={{ JSON.stringify({ accepted: $('Verify signature').first().json.action_id }) }}",
         "options": {
           "responseCode": 200
         }
@@ -402,9 +483,33 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        1180,
-        200
+        1840,
+        100
       ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE voice_deliveries SET claimed_at = NULL WHERE action_id = $1 AND done_at IS NULL RETURNING action_id",
+        "options": {
+          "queryReplacement": "={{ $('Verify signature').first().json.action_id }}"
+        }
+      },
+      "id": "be048368-3387-515e-ad0a-9c3467377a4b",
+      "name": "Release claim",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1620,
+        600
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_ME",
+          "name": "Postgres (voice receiver)"
+        }
+      },
+      "alwaysOutputData": true
     },
     {
       "parameters": {
@@ -419,7 +524,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        960,
+        1840,
         600
       ]
     }
@@ -440,6 +545,46 @@
       "main": [
         [
           {
+            "node": "Verified?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verified?": {
+      "main": [
+        [
+          {
+            "node": "Claim action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim action": {
+      "main": [
+        [
+          {
+            "node": "Claim result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim result": {
+      "main": [
+        [
+          {
             "node": "Route",
             "type": "main",
             "index": 0
@@ -451,14 +596,14 @@
       "main": [
         [
           {
-            "node": "Respond rejected",
+            "node": "Respond accepted",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Mark accepted",
+            "node": "Respond busy",
             "type": "main",
             "index": 0
           }
@@ -500,14 +645,14 @@
         ],
         [
           {
-            "node": "Respond unsupported",
+            "node": "Release claim",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Mark accepted": {
+    "Mark done": {
       "main": [
         [
           {
@@ -518,18 +663,29 @@
         ]
       ]
     },
+    "Release claim": {
+      "main": [
+        [
+          {
+            "node": "Respond failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Google Sheets": {
       "main": [
         [
           {
-            "node": "Mark accepted",
+            "node": "Mark done",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Respond failed",
+            "node": "Release claim",
             "type": "main",
             "index": 0
           }
@@ -540,14 +696,14 @@
       "main": [
         [
           {
-            "node": "Mark accepted",
+            "node": "Mark done",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Respond failed",
+            "node": "Release claim",
             "type": "main",
             "index": 0
           }
@@ -558,14 +714,14 @@
       "main": [
         [
           {
-            "node": "Mark accepted",
+            "node": "Mark done",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Respond failed",
+            "node": "Release claim",
             "type": "main",
             "index": 0
           }
@@ -576,14 +732,14 @@
       "main": [
         [
           {
-            "node": "Mark accepted",
+            "node": "Mark done",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Respond failed",
+            "node": "Release claim",
             "type": "main",
             "index": 0
           }
@@ -593,7 +749,8 @@
   },
   "settings": {
     "executionOrder": "v1",
-    "saveManualExecutions": false
+    "saveManualExecutions": false,
+    "executionTimeout": 120
   },
   "pinData": {},
   "tags": [],
