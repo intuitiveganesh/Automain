@@ -58,6 +58,10 @@ Languages, call outcomes, actions, plans and agent templates are data, not code.
 
 An owner picks an industry when creating a workspace and can later edit its languages and outcomes under Settings. The four built-in outcomes stay because calls and campaigns use them. Edits are version-checked. Existing calls keep their recorded language and outcome.
 
+## Approved answers and escalation
+
+Each agent holds up to 50 approved answers (question, answer, keywords) and escalation rules (keywords, and whether to escalate when nothing matches). In a test call, type what the caller says. The simulator picks the answer whose keywords the caller uses most, the first in the list on a tie; a Devanagari keyword also matches with a suffix, so फीस matches फीसबद्दल. An escalation keyword wins over any answer and turns the call into Escalated with a Human handoff task. The call detail shows the answer used or the reason for escalation. These are deterministic practice rules, not AI: live answers will come from the external voice engine. Each call keeps a copy of the agent as it was, so later edits do not change past calls.
+
 ## Routes and accounting
 
 Inspect `/openapi.json` for typed request bodies. Browser mutations require `X-Voice-Client: web` and same-origin access. A signed gateway callback uses its own authentication. Supply an `Idempotency-Key` on call creation, campaign creation and transitions, and order creation. A retry with different input under the same key fails.

@@ -70,7 +70,10 @@ try {
     assert.equal(app.state().balance.remaining,15000);
     await click('go:1');
     await click('agent:'+app.state().agents[0].id);
-    await send({name:'Agent',greeting:'Hello',answer:'Nine to five',provider:'0',model:'0',active:'on'});
+    await send({name:'Agent',greeting:'Hello',answer:'Nine to five',provider:'0',model:'0',active:'on',
+        'q:0':'Fees','a:0':'Fees are on the website.','k:0':'fee, फीस',escalate:'complaint',unanswered:'on'});
+    assert.deepEqual(app.state().agents[0].knowledge.map(e=>e.keywords),[['fee','फीस']]);
+    assert(app.state().agents[0].escalation.on_unanswered);
     await click('go:3');
     await click('lead');
     await send({name:'<Sample>',reference:'sample',voice:'on',whatsapp:'on',evidence:'Test form',note:''});
@@ -82,6 +85,9 @@ try {
     await click('task:'+app.state().tasks[0].id);
     await send({note:'Done',due:'2028-02-01T11:30',owner:'0',closed:'on'});
     assert.equal(app.state().tasks[0].closed,1);
+    await click('test');
+    await send({agent:'0',lead:'0',outcome:'2',language:'1',question:'मला फीसबद्दल माहिती हवी'});
+    assert(el('box').innerHTML.includes('Approved answer · Fees'));
     await click('go:4');
     await click('campaign');
     await send({agent:'0',language:'1',name:'Batch',audience:'0'});
@@ -111,7 +117,7 @@ try {
     await click('buy:Pack');
     await send();
     await click('pay:'+app.state().orders[0].id+':ok');
-    assert.equal(app.state().balance.remaining,17818);
+    assert.equal(app.state().balance.remaining,17727);
     await click('go:6');
     await click('go:7');
     await click('solution');
@@ -135,7 +141,7 @@ try {
     await click('spaces');
     await click('logout');
     await send({email:'owner@example.test',password});
-    assert.equal(app.state().balance.remaining,17818);
+    assert.equal(app.state().balance.remaining,17727);
     console.log('All eight views, forms, campaign, task, job retry, payment and session persistence passed');
 }finally{
     if(server.exitCode===null&&server.pid){const finished=once(server,'exit'); server.kill(); await finished}

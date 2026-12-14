@@ -1,11 +1,12 @@
 """Workspace business operations. Practice calls use the same accounting transaction as campaigns."""
 import json
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Request
-from pydantic import Field
+from pydantic import Field, StringConstraints
 
 import billing
+import knowledge
 import solutions
 from core import (PREFIX, Input, Label, Language, Note, Text, audit, member, now, once,
                   one, record, require, rows, tx, uid)
@@ -15,6 +16,21 @@ DURATION = 91
 Outcome = Label
 
 
+Keyword = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+
+
+class Entry(Input):
+    id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{0,24}$")] = ""
+    question: Text
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=800)]
+    keywords: list[Keyword] = Field(default=[], max_length=10)
+
+
+class Escalation(Input):
+    keywords: list[Keyword] = Field(default=[], max_length=20)
+    on_unanswered: bool = False
+
+
 class Agent(Input):
     name: Text
     provider: Literal["LiveKit", "Bolna", "OmniDimension"]
@@ -22,6 +38,8 @@ class Agent(Input):
     active: bool
     greeting: str = Field(min_length=1, max_length=300)
     answer: str = Field(min_length=1, max_length=800)
+    knowledge: list[Entry] = Field(default=[], max_length=50)
+    escalation: Escalation = Escalation()
     version: int = 0
 
 
@@ -48,6 +66,8 @@ class Call(Input):
     lead: Text
     language: Language
     outcome: Outcome
+    # The caller's words for a practice call. Without it the call follows the scripted outcome.
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)] | None = None
 
 
 class Campaign(Input):
@@ -98,6 +118,8 @@ def agent(request: Request, space: str, data: Agent, ident: str = ""):
     require((request.method == "POST") == (not ident), "Invalid agent path", 400)
     with tx() as db:
         user = member(db, request, space, True)
+        for entry in data.knowledge:
+            entry.id = entry.id or uid()
         config = data.model_dump_json(exclude={"version"})
         if ident:
             changed = db.execute("""UPDATE agents SET config=?,version=version+1
@@ -161,15 +183,27 @@ def simulate(db, space, actor, data, campaign=None):
         require(config["active"] and contact["voice"], "Campaign needs an active agent and opt-in", 403)
     solution = solutions.check(db, space, "language", data.language)
     require(data.outcome in solution["outcomes"], "Unsupported outcome", 422)
-    outcome = solution["outcomes"][data.outcome]
+    name, insight = data.outcome, None
+    if data.question:
+        entry = knowledge.match(config, data.question)
+        reason = knowledge.escalate(config, data.question, entry)
+        name = "Escalated" if reason else name
+        reply = "Let me connect you with a member of our team." if reason else (entry or config)["answer"]
+        insight = (entry["question"] if entry else None, reason)
+    outcome = solution["outcomes"][name]
     ident = uid()
     billing.debit(db, space, ident, DURATION)
     next_task = outcome["next"]
-    transcript = [config["greeting"], solutions.prompt(solution, data.language, data.outcome),
-                  "Our team will follow up." if next_task else config["answer"]]
+    if data.question:
+        transcript = [config["greeting"], data.question, reply]
+    else:
+        transcript = [config["greeting"], solutions.prompt(solution, data.language, name),
+                      "Our team will follow up." if next_task else config["answer"]]
     db.execute("INSERT INTO calls VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                (space, ident, data.lead, data.agent, a["version"], a["config"], campaign,
-                data.language, data.outcome, json.dumps(transcript), DURATION, now()))
+                data.language, name, json.dumps(transcript), DURATION, now()))
+    if insight:
+        db.execute("INSERT INTO call_insights VALUES(?,?,?,?)", (space, ident, *insight))
     if next_task:
         db.execute("INSERT INTO tasks(space,id,call,owner,note,due) VALUES(?,?,?,?,?,?)",
                    (space, uid(), ident, actor, next_task, now() + outcome["due"]))
@@ -185,7 +219,8 @@ def simulate(db, space, actor, data, campaign=None):
 def test_call(request: Request, space: str, data: Call):
     with tx() as db:
         actor = member(db, request, space)["id"]
-        return once(db, request, space, actor, "practice", data.model_dump(),
+        # exclude_none keeps the replay fingerprint of calls without a question unchanged.
+        return once(db, request, space, actor, "practice", data.model_dump(exclude_none=True),
                     lambda: simulate(db, space, actor, data))
 
 
@@ -196,6 +231,8 @@ def call_detail(request: Request, space: str, ident: str):
         result = record(db, "calls", space, ident)
         links = rows(db, "SELECT state,checked FROM simulation_links WHERE space=? AND call_id=?", space, ident)
         result["simulation"] = links[0] if links else None
+        insight = rows(db, "SELECT matched,reason FROM call_insights WHERE space=? AND call=?", space, ident)
+        result["insight"] = insight[0] if insight else None
         for k in ("snapshot", "transcript"):
             result[k] = json.loads(result[k])
         return result

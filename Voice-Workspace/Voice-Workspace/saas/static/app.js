@@ -203,11 +203,29 @@ function editAgent(id,template=0){
     const tpl=t.solution.templates[template]||t.solution.templates[0];
     const a=by(t.agents,id)||{name:tpl.name,greeting:tpl.greeting.replaceAll('{business}',t.workspace.name),
         answer:tpl.answer,provider:'LiveKit',model:'Gemini',active:true,version:0};
-    panel('Agent settings',field('Agent name','name',a.name)+area('Opening line','greeting',a.greeting)+area('Approved answer','answer',a.answer)+
+    const kb=a.knowledge||[], rules=a.escalation||{keywords:[],on_unanswered:false}, rowsFor=[...kb,{},{}];
+    panel('Agent settings',field('Agent name','name',a.name)+area('Opening line','greeting',a.greeting)+area('Fallback answer · used when no approved answer matches','answer',a.answer)+
         sel('Provider preference','provider',providers,providers.indexOf(a.provider))+sel('LiveKit model','model',models,models.indexOf(a.model))+
-        check('Active for campaigns','active',a.active),'Save agent',async x=>{
+        check('Active for campaigns','active',a.active)+
+        '<h3>Approved answers</h3><p class="sub">Practice calls answer with the entry whose keywords the caller uses most. Up to 50.</p>'+
+        rowsFor.map((e,i)=>`<fieldset class="cut"><legend>${e.question?esc(e.question):'New answer'}</legend>
+            <label>Question<input name="q:${i}" maxlength="100" value="${esc(e.question)}"></label>
+            <label>Answer<textarea name="a:${i}" maxlength="800">${esc(e.answer)}</textarea></label>
+            <label>Keywords · comma separated<input name="k:${i}" maxlength="420" value="${esc((e.keywords||[]).join(', '))}"></label>
+            ${e.question?check('Remove this answer','rm:'+i,false):''}</fieldset>`).join('')+
+        '<h3>Hand over to a person</h3>'+
+        `<label>Escalation keywords · comma separated<input name="escalate" maxlength="860" value="${esc(rules.keywords.join(', '))}"></label>`+
+        check('Escalate when no approved answer matches','unanswered',rules.on_unanswered),'Save agent',async x=>{
+            const list=s=>(s||'').split(',').map(v=>v.trim()).filter(Boolean);
+            const knowledge=rowsFor.flatMap((e,i)=>{
+                const question=(x['q:'+i]||'').trim(), answer=(x['a:'+i]||'').trim();
+                if(!question||x['rm:'+i])return [];
+                if(!answer)throw Error('Add an answer for “'+question+'”');
+                return [{id:e.id||'',question,answer,keywords:list(x['k:'+i])}];
+            });
             await api(base()+'/agents'+(id?'/'+id:''),id?'PUT':'POST',
-                {...x,version:a.version,active:!!x.active,model:models[x.model],provider:providers[x.provider]});
+                {name:x.name,greeting:x.greeting,answer:x.answer,version:a.version,active:!!x.active,model:models[x.model],provider:providers[x.provider],
+                 knowledge,escalation:{keywords:list(x.escalate),on_unanswered:!!x.unanswered}});
             await refresh(1,'Agent saved');
         });
 }
@@ -246,8 +264,12 @@ function test(id){
     panel('Test call',info('Scripted test · 91 seconds of practice credit. No dialling or messages.','blue')+
         sel('Agent','agent',t.agents.map(a=>a.name),Math.max(0,t.agents.findIndex(a=>a.id===id)))+
         sel('Lead','lead',t.leads.map(l=>l.name+' · '+l.reference),0)+sel('Caller language','language',languages(),Math.min(1,languages().length-1))+
-        sel('Example outcome','outcome',outcomes(),0),'Run simulation',async (x,key)=>{
-            const c=await post('/calls',{lead:t.leads[x.lead].id,agent:t.agents[x.agent].id,language:languages()[x.language],outcome:outcomes()[x.outcome]},key);
+        sel('Example outcome','outcome',outcomes(),0)+
+        `<label>Caller says · optional<input name="question" maxlength="300" placeholder="Try a question your callers ask"></label>`+
+        info('With caller words, the agent replies from its approved answers and may hand the call to a person.'),'Run simulation',async (x,key)=>{
+            const question=(x.question||'').trim();
+            const c=await post('/calls',{lead:t.leads[x.lead].id,agent:t.agents[x.agent].id,language:languages()[x.language],outcome:outcomes()[x.outcome],
+                ...(question?{question}:{})},key);
             await refresh(2);await detail(c.id);
         });
 }
@@ -256,6 +278,7 @@ async function detail(id){
     panel('Call details',`<div class="row"><h2>${nameOf(c.lead)}</h2>${badge(c.outcome)}</div><p class="sub">${stamp(c.created)} · ${esc(c.language)} · ${dur(c.seconds)}</p>
         ${info(`<b>${esc(a.name)} · v${c.revision}</b><br>Practice · ${esc(a.provider)} ${a.provider==='LiveKit'?' / Sarvam / '+esc(a.model):''}`)}
         ${c.simulation?info('Control Plane simulator · '+esc(c.simulation.state)+' · '+stamp(c.simulation.checked),'blue'):''}
+        ${c.insight?info(c.insight.reason?'Handed to a person · '+esc(c.insight.reason):c.insight.matched?'Approved answer · '+esc(c.insight.matched):'No approved answer matched · fallback used',c.insight.reason?'amber':'green'):''}
         <h3>Sample transcript</h3>${c.transcript.map((v,i)=>`<div class="chat ${i===1?'':'ai'}"><small>${i===1?'Caller':'AI assistant'}</small>${esc(v)}</div>`).join('')}
         ${task?btn(task.closed?'View completed task':'Manage follow-up','task:'+task.id,'primary',17):''}
         ${btn('Open lead','lead:'+c.lead,'',3)}

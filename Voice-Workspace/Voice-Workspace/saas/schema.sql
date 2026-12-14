@@ -70,6 +70,11 @@ CREATE TABLE IF NOT EXISTS audit(
 CREATE TABLE IF NOT EXISTS solutions(
  space TEXT PRIMARY KEY REFERENCES spaces, pack TEXT NOT NULL, config TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1);
 -- End solutions catalog.
+-- Knowledge base: which approved answer a practice call reached, or why it went to a person.
+CREATE TABLE IF NOT EXISTS call_insights(
+ space TEXT, call TEXT, matched TEXT, reason TEXT, PRIMARY KEY(space,call),
+ FOREIGN KEY(space,call) REFERENCES calls(space,id));
+-- End knowledge base.
 CREATE INDEX IF NOT EXISTS history ON calls(space,created DESC);
 CREATE INDEX IF NOT EXISTS due_jobs ON jobs(status,due);
 CREATE INDEX IF NOT EXISTS pending ON tasks(space,closed,due);

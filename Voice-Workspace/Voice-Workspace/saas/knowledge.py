@@ -1,0 +1,51 @@
+"""Approved answers and escalation rules for practice calls. Pure and deterministic: no AI call, no network.
+
+Live answers come from the external voice engine. These rules only drive the practice simulator, so owners
+can see which approved answer a caller's words would reach and when a call goes to a person.
+"""
+import re
+import unicodedata
+
+# Latin words, digits and Devanagari letters with their vowel signs. The danda (।, ॥) ends a word.
+WORD = re.compile(r"[\wऀ-ॣ०-ॿ]+")
+DEVANAGARI = re.compile(r"[ऀ-ॿ]")
+
+
+def words(text):
+    return WORD.findall(unicodedata.normalize("NFC", text).casefold())
+
+
+def contains(haystack, phrase):
+    """Whole-word phrase match. A Devanagari word may carry a suffix (फीस matches फीसबद्दल), a Latin word may not."""
+    n = len(phrase)
+    if not n:
+        return False
+    for start in range(len(haystack) - n + 1):
+        window = haystack[start:start + n]
+        if all(h == p or (DEVANAGARI.match(p) and h.startswith(p)) for h, p in zip(window, phrase)):
+            return True
+    return False
+
+
+def match(config, utterance):
+    """The knowledge entry with the most keyword hits (its question counts as one more), first in list on a tie."""
+    said = words(utterance)
+    best, score = None, 0
+    for entry in config.get("knowledge", []):
+        hits = sum(contains(said, words(k)) for k in entry.get("keywords", []))
+        hits += contains(said, words(entry["question"]))
+        if hits > score:
+            best, score = entry, hits
+    return best
+
+
+def escalate(config, utterance, matched):
+    """Why the call goes to a person, or None. An escalation keyword wins over a matched answer."""
+    rules = config.get("escalation") or {}
+    said = words(utterance)
+    for keyword in rules.get("keywords", []):
+        if contains(said, words(keyword)):
+            return "Caller said “" + keyword + "”"
+    if rules.get("on_unanswered") and matched is None:
+        return "No approved answer matched"
+    return None
