@@ -68,6 +68,13 @@ class Automation(Base):
         self.assertNotIn("sheets", jobs)  # sheets now has a rule, and this outcome does not match it
         self.assertIn("sheets", self.jobs(self.call("c", outcome="Booked")))
 
+    def test_paused_rule_still_owns_its_action(self):
+        rule = self.post("/rules", RULE)["id"]
+        self.client.put(self.url + "/rules/" + rule, json=dict(RULE, active=False, version=1))
+        for key, outcome in (("a", "Callback"), ("b", "Booked")):
+            self.assertNotIn("whatsapp", self.jobs(self.call(key, outcome=outcome)))  # pausing sends fewer, not more
+        self.assertIn("sheets", self.jobs(self.call("c")))  # actions without rules are unchanged
+
     def test_no_rules_is_unchanged(self):
         jobs = self.jobs(self.call())
         self.assertEqual({k: (j["message"], j["status"]) for k, j in jobs.items()},

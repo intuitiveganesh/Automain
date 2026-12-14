@@ -328,7 +328,7 @@ function automations(){
     return head('Automations','Choose what to queue after a completed call.',btn('Edit rules','rules','primary',7))+
         `<div class="three">${Object.entries(actions()).map(([k,n],i)=>card(`<div class="row">${tile([18,21,3][i%3],['green','blue','violet'][i%3])}${pill(t.workspace.actions.includes(k)?'On':'Off')}</div><h3 class="sp">${n}</h3>`)).join('')}</div>
         <div class="card inner sp"><div class="row"><h2>Message rules</h2>${btn('New rule','rule','link',11)}</div>
-        <p class="sub">After a call ends with an outcome, queue an action with your message. Once an action has an active rule, only matching rules queue it.</p>
+        <p class="sub">After a call ends with an outcome, queue an action with your message. Once an action has a rule, only active matching rules queue it. Pausing a rule sends fewer messages.</p>
         ${t.rules.map(r=>item(r.name,(r.outcome==='*'?'Any outcome':r.outcome)+' → '+(actions()[r.action]||r.action)+' · '+(r.delay?'after '+r.delay/60+' min':'right away'),
             `<div class="line">${badge(r.active?'active':'paused')}${btn('Edit','rule:'+r.id,'link')}</div>`)).join('')||empty('No rules yet. Calls queue a plain action for each enabled automation.')}</div>
         <div class="card inner sp"><h2>Practice queue</h2><p class="sub">Delivery outcomes here are simulations. n8n staging runs separately.</p>

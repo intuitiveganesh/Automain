@@ -1,7 +1,7 @@
 """Message rules: after a call ends with an outcome, queue an action with a message written from a template.
 
-Once an action has an active rule, only matching rules queue it. An action without active rules keeps the
-original behaviour of one plain job per call. Nothing is sent from here: practice delivery is simulated and
+Once an action has a rule, active or paused, only active matching rules queue it, so pausing a rule sends fewer
+messages. An action without any rules keeps the original behaviour of one plain job per call. Nothing is sent from here: practice delivery is simulated and
 staging delivery goes to a separate signed receiver.
 """
 import json
@@ -67,14 +67,14 @@ def check_rule(db, space, data, ident=""):
 
 def queue(db, space, actor, call, ws, contact, agent, outcome, next_step, due):
     """Queue this call's actions. Called inside the call's transaction."""
-    rules = rows(db, "SELECT * FROM rules WHERE space=? AND active=1 ORDER BY rowid", space)
+    rules = rows(db, "SELECT * FROM rules WHERE space=? ORDER BY rowid", space)
     values = {"name": contact["name"], "business": ws["name"], "agent": agent, "next_step": next_step,
               "due": when(due) if next_step else ""}
     for action in json.loads(ws["actions"]):
         if action == "whatsapp" and not contact["whatsapp"]:
             continue
         ruled = [r for r in rules if r["action"] == action]
-        chosen = next((r for r in ruled if r["outcome"] in (outcome, ANY)), None)
+        chosen = next((r for r in ruled if r["active"] and r["outcome"] in (outcome, ANY)), None)
         if ruled and not chosen:
             continue
         job = uid()
