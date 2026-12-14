@@ -407,10 +407,10 @@ function campaign(){
 function batch(id,action){
     const c=by(t.campaigns,id);
     panel(action==='run'?(t.live_calls?'Place live calls':'Run practice batch'):action==='pause'?'Pause campaign':'Cancel campaign',
-        info(action!=='run'?'This changes the status of this campaign.':t.live_calls?`Up to ${Math.min(10,c.pending)} real calls through the Control Plane. Contacts without opt-in or a phone number are skipped. Minutes are charged as calls complete.`:`Up to ${dur(Math.min(10,c.pending)*91)} min of practice credit. Each eligible contact gets a sample callback task.`,t.live_calls&&action==='run'?'amber':''),
+        info(action!=='run'?'This changes the status of this campaign.':t.live_calls?`Up to ${Math.min(10,c.pending)} real calls through the Control Plane. Contacts without opt-in or a phone number, protected staff numbers and contacts at their attempt limit are skipped. Minutes are charged as calls complete.`:`Up to ${dur(Math.min(10,c.pending)*91)} min of practice credit. Each eligible contact gets a sample callback task.`,t.live_calls&&action==='run'?'amber':''),
         'Confirm',async (_,key)=>{
-            await post('/campaigns/'+id+'/'+action,undefined,key);
-            await refresh(4,'Campaign updated');
+            const r=await post('/campaigns/'+id+'/'+action,undefined,key);
+            await refresh(4,'Campaign updated'+(r.spacing?' · '+r.spacing+' '+reasons.spacing:''));
         });
 }
 function jobRow(j){
@@ -485,6 +485,7 @@ function settings(){
         ${owner()?card(`<div class="row"><h2>Store web addresses</h2>${btn('Edit','storehosts','link')}</div>
         <p class="sub">Checkout links can be saved and sent on WhatsApp only if they are https:// on one of these addresses or a subdomain of one. This keeps lookalike links away from your customers. An address also allows all its subdomains, so enter your own shop domain, never a shared platform domain that hosts other stores.</p>
         <div class="line sp">${t.store_hosts.map(h=>pill(h)).join('')||'<span class="sub">None set · no checkout link can be saved</span>'}</div>`):''}
+        ${owner()?w4Settings():''}
         ${card(`<div class="row"><h2>Security</h2>${pill(account.mfa?'Two-factor on':'Two-factor off',account.mfa?'green':'amber')}</div>
         <p class="sub">Two-factor sign-in asks for a code from an authenticator app after your password.</p>
         ${!account.mfa&&(owner()||account.operator)?info('You '+(account.operator?'operate this platform':'own this business')+'. Turn on two-factor sign-in to protect it.','amber'):''}
@@ -494,7 +495,7 @@ function settings(){
         ${owner()?`<div class="card inner sp"><h2>Recent activity</h2>${t.audit.map(a=>item(a.event,stamp(a.at),pill(by(t.members,a.actor)?.name||'System'))).join('')}</div>`:''}`;
 }
 // Owner edit of the workspace's languages and outcomes. Built-in outcomes stay because calls reference them.
-const builtIn=['Callback','Booked','Answered','Escalated'];
+const builtIn=['Callback','Booked','Answered','Escalated','Voicemail','Opted out','Data deletion'];
 function outcomeRow(key,o,label){
     return `<fieldset class="cut"><legend>${label}</legend>
         <label>Next step · leave empty for no task<input name="next:${key}" maxlength="100" value="${esc(o.next)}"></label>
@@ -581,7 +582,8 @@ let report={preset:'7',from:'',to:''},reportLoads=0;
 const istDay=(d=0)=>new Date(Date.now()+19800000+d*86400000).toISOString().slice(0,10),
     presets={'7':'7 days','30':'30 days',month:'This month'},
     reasons={no_opt_in:'no opt-in',do_not_contact:'do not contact',no_phone:'no phone',paused:'paused',campaign_stopped:'campaign stopped',
-        phone_changed:'phone changed',outside_hours:'outside calling hours',not_recorded:'reason not recorded'},
+        phone_changed:'phone changed',outside_hours:'outside calling hours',not_recorded:'reason not recorded',
+        protected:'protected staff number',attempts:'3 attempts in 7 days',spacing:'waiting 4 hours since the last attempt'},
     dayName=d=>new Date(d+'T00:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'UTC'}),
     pct=x=>x==null?'—':(100*x).toFixed(1).replace(/\.0$/,'')+'%',
     span=s=>s==null?'—':s<60?Math.round(s)+' s':s<3600?Math.round(s/60)+' min':s<86400?(s/3600).toFixed(1)+' h':(s/86400).toFixed(1)+' days',
@@ -726,8 +728,46 @@ function chip(f){
     box.focus();
     return preview();
 }
+// --- W4 calling rules ---
+// Protected staff numbers (campaigns never dial them; live calls need one) and data deletion requests the owner
+// completes by hand. Numbers come back masked; a saved one is kept by its id.
+const w4Settings=()=>card(`<div class="row"><h2>Protected staff numbers</h2>${btn('Manage','protectedNumbers','link')}</div>
+        <p class="sub">Campaigns never dial these numbers, such as your own staff phones. Live calls stay off until at least one is listed, so a wrong contact list cannot ring your team.</p>`)+
+    card(`<div class="row"><h2>Deletion requests</h2>${btn('Review','deletionRequests','link')}</div>
+        <p class="sub">When a caller asks for their data to be deleted, the contact is set to do not contact and a request is listed here. The app does not delete data for you: delete it by hand, then mark the request done.</p>`);
+async function protectedNumbers(){
+    const {numbers,limit}=await api(base()+'/protected-numbers');
+    panel('Protected staff numbers',info('Campaigns skip these numbers. Live calls need at least one. Numbers are shown masked.','blue')+
+        (numbers.map((n,i)=>`<fieldset class="cut"><legend>${esc(n.phone)}</legend>
+            <label>Label · optional<input name="label:${i}" maxlength="40" value="${esc(n.label)}"></label>${check('Remove '+esc(n.phone),'remove:'+i,false)}</fieldset>`).join('')||empty('No protected numbers yet.'))+
+        (numbers.length<limit?`<h3>Add a number</h3><label>Phone number with country code, e.g. +91 00000 00000<input name="phone" type="tel" maxlength="20" autocomplete="off"></label>
+            <label>Label · optional<input name="newlabel" maxlength="40"></label>`:info('You have listed the most numbers allowed ('+limit+').')),
+        'Save numbers',async(x,key)=>{
+            const list=numbers.flatMap((n,i)=>x['remove:'+i]?[]:[{id:n.id,label:(x['label:'+i]||'').trim()}]),phone=(x.phone||'').replace(/[\s-]/g,'');
+            if(phone&&!/^\+[1-9][0-9]{7,14}$/.test(phone))throw Error('Enter the number with its country code, like +91 and 10 digits');
+            if(phone)list.push({phone,label:(x.newlabel||'').trim()});
+            await api(base()+'/protected-numbers','PUT',{numbers:list},key);
+            await refresh(7,'Protected numbers saved');
+        });
+}
+async function deletionRequests(){
+    const {requests}=await api(base()+'/deletion-requests'),open=requests.filter(r=>r.status==='open'),done=requests.filter(r=>r.status==='done');
+    panel('Deletion requests',info('The app does not delete data for you. Delete the contact’s details by hand wherever you keep them, then mark the request done.','amber')+
+        (open.map(r=>item(r.name+' · '+r.reference,'Requested '+stamp(r.created)+' IST',btn('Mark done','deletionDone:'+r.id,'link'))).join('')||empty('No open requests.'))+
+        (done.length?'<h3>Done</h3>'+done.map(r=>item(r.name+' · '+r.reference,'Marked done '+stamp(r.closed)+' IST',pill('Done','green'))).join(''):''));
+}
+function deletionDone(id){
+    panel('Mark deletion request done',info('Have you deleted this contact’s data by hand? The app does not delete data for you; this only records that the request is complete.','amber'),
+        'Mark done',async(_,key)=>{
+            await post('/deletion-requests/'+id+'/done',undefined,key);
+            await deletionRequests(); notify('Deletion request marked done');
+        });
+}
+const w4Handlers={protectedNumbers,deletionRequests,deletionDone};
+// --- end W4 ---
 // Explicit handler map keeps user content out of executable code.
 const handlers={
+    ...w4Handlers,
     admin,hold,
     close,login:()=>login(),signup:()=>login(true),forgot,mfaOn,devices,
     mfaOff:()=>panel('Turn off two-factor sign-in',info('Your account will need only a password. Your other sessions will be signed out.','amber')+codeField(),'Turn off',async x=>{
