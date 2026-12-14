@@ -1,0 +1,42 @@
+{
+  "id": "d2c",
+  "name": "D2C and e-commerce",
+  "description": "Cash-on-delivery order confirmation, delivery changes and cart reminders for online stores. Cancellations and returns go to a person first. Call only customers who agreed to be contacted.",
+  "outcomes": {
+    "Order confirmed": {"next": "Release the order for shipping", "due": 1800, "priority": false},
+    "Cancel order": {"next": "Cancel the order before it ships", "due": 0, "priority": true},
+    "Delivery change": {"next": "Update the address or delivery date with the courier", "due": 3600, "priority": false},
+    "Wants cart link": {"next": "Send the checkout link", "due": 900, "priority": false},
+    "Return request": {"next": "Human review of the return", "due": 3600, "priority": true}
+  },
+  "templates": [
+    {"id": "order-confirmation", "name": "Order confirmation", "description": "Confirm cash-on-delivery orders before they ship and note delivery changes.",
+     "greeting": "Hello, I am the AI assistant calling from {business} about your recent order. Is this a good time to talk?",
+     "answer": "Thank you. Our team will update your order and send you the details on your registered number."},
+    {"id": "cart-reminder", "name": "Cart reminder", "description": "Follow up on items left in the cart and offer to send the checkout link.",
+     "greeting": "Hello, I am the AI assistant from {business}. You left a few items in your cart. May I help you complete your order?",
+     "answer": "Thank you. Our team will send you the checkout link and answer any questions about the items."}
+  ],
+  "prompts": {
+    "English": {"Order confirmed": "Yes, I placed the order. Please send it.",
+                "Cancel order": "I do not want this order any more. Please cancel it.",
+                "Delivery change": "Please deliver it on Monday to my office address instead.",
+                "Wants cart link": "Yes, I still want those items. Send me the link.",
+                "Return request": "The item arrived damaged. I want to return it."},
+    "Hindi": {"Order confirmed": "हाँ, ऑर्डर मैंने ही किया है, भेज दीजिए।",
+              "Cancel order": "मुझे यह ऑर्डर अब नहीं चाहिए, कैंसल कर दीजिए।",
+              "Delivery change": "कृपया सोमवार को मेरे ऑफिस के पते पर भेजिए।",
+              "Wants cart link": "हाँ, मुझे वो सामान चाहिए, लिंक भेज दीजिए।",
+              "Return request": "सामान टूटा हुआ आया है, मुझे वापस करना है।"},
+    "Marathi": {"Order confirmed": "हो, ऑर्डर मीच केली आहे, पाठवून द्या.",
+                "Cancel order": "मला ही ऑर्डर आता नको आहे, रद्द करा.",
+                "Delivery change": "कृपया सोमवारी माझ्या ऑफिसच्या पत्त्यावर पाठवा.",
+                "Wants cart link": "हो, मला ते सामान हवं आहे, लिंक पाठवा.",
+                "Return request": "सामान तुटलेलं आलं आहे, मला परत करायचं आहे."}
+  },
+  "sample_leads": [
+    {"name": "Neha Demo", "reference": "shop-sample-1", "note": "Fictional customer. Cash-on-delivery order placed today."},
+    {"name": "Rahul Demo", "reference": "shop-sample-2", "note": "Fictional customer. Asked to change the delivery address last time."},
+    {"name": "Fatima Demo", "reference": "shop-sample-3", "note": "Fictional customer. Left two items in the cart yesterday."}
+  ]
+}

@@ -186,7 +186,7 @@ class ShippedPacks(Base):
 
     def test_every_pack_loads_and_prompts_each_new_outcome(self):
         base, packs = solutions.catalog()
-        self.assertEqual(sorted(packs), ["clinic", "collections", "real-estate", "support-desk"])
+        self.assertEqual(sorted(packs), ["clinic", "collections", "d2c", "real-estate", "support-desk"])
         for pack in packs.values():
             self.assertTrue(pack.templates and pack.sample_leads, pack.id)
             for outcome in pack.outcomes:
@@ -194,7 +194,7 @@ class ShippedPacks(Base):
                     self.assertTrue(pack.prompts.get(language, {}).get(outcome), (pack.id, outcome, language))
             refs = [lead.reference for lead in pack.sample_leads]
             prefix = {"clinic": "clinic-sample-", "real-estate": "realty-sample-", "support-desk": "support-sample-",
-                      "collections": "collect-sample-"}[pack.id]
+                      "collections": "collect-sample-", "d2c": "shop-sample-"}[pack.id]
             self.assertTrue(all(r.startswith(prefix) for r in refs), refs)
 
     def test_each_pack_seeds_a_workspace(self):
@@ -209,6 +209,14 @@ class ShippedPacks(Base):
             self.assertEqual(s["solution"]["pack_name"], pack.name)
             for outcome in pack.outcomes:
                 self.assertIn(outcome, s["solution"]["outcomes"])
+
+    def test_d2c_pack_puts_cancellations_and_returns_first_and_keeps_telemarketing_hours(self):
+        base, packs = solutions.catalog()
+        d2c = packs["d2c"]
+        self.assertIsNone(d2c.calling_hours)  # cart and order calls use the default TRAI window, 9 am to 9 pm
+        self.assertEqual({o for o, v in d2c.outcomes.items() if v.priority}, {"Cancel order", "Return request"})
+        self.assertEqual(d2c.outcomes["Cancel order"].due, 0)  # stop it before it ships
+        self.assertEqual([t.id for t in d2c.templates], ["order-confirmation", "cart-reminder"])
 
     def test_pack_greetings_disclose_the_ai(self):
         for pack in solutions.catalog()[1].values():
