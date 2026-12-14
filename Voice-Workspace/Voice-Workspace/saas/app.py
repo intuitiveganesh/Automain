@@ -16,6 +16,7 @@ import automation
 import connectors
 import cp_tools
 import guard
+import drafter  # W2
 import inbox
 import limits
 import live
@@ -24,6 +25,7 @@ import ops
 import reports
 import security
 import solutions
+import sources  # W2
 import whatsapp
 
 
@@ -101,5 +103,7 @@ app.include_router(ops.router)
 app.include_router(cp_tools.router)
 app.include_router(whatsapp.router)
 app.include_router(guard.router)
+app.include_router(sources.router)  # W2
+app.include_router(drafter.router)  # W2
 app.mount("/", StaticFiles(directory=core.ROOT / "static", html=True), name="web")
 

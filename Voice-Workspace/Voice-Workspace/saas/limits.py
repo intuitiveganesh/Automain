@@ -1,6 +1,7 @@
 """API request body limit and per-client rate limit. Counts are in memory, so each server process limits on its own."""
 import math
 import os
+import re
 import time
 from collections import defaultdict, deque
 
@@ -12,6 +13,7 @@ from starlette.responses import JSONResponse
 import core
 
 BODY = 64 * 1024  # bytes per API request. Webhooks keep their own 256 KB check.
+DOCUMENT = (re.compile(r"/api/spaces/[^/]+/agents/[^/]+/sources"), 256 * 1024)  # W2: a source holds up to 200 KB of text
 RATE = int(os.getenv("VOICE_RATE_LIMIT", "120"))  # mutating API requests per client per minute
 WINDOW = 60
 hits = defaultdict(deque)  # client key -> monotonic times of recent mutating requests
@@ -52,7 +54,8 @@ class Limits:
             return await self.app(scope, receive, send)
         request = Request(scope)
         length = request.headers.get("content-length", "0")
-        if not length.isdigit() or int(length) > BODY:
+        body = DOCUMENT[1] if scope["method"] == "POST" and DOCUMENT[0].fullmatch(scope["path"]) else BODY  # W2
+        if not length.isdigit() or int(length) > body:
             return await JSONResponse({"detail": "Request too large"}, 413)(scope, receive, send)
         if scope["method"] not in ("GET", "HEAD", "OPTIONS"):
             seconds = wait(await run_in_threadpool(client, request))
@@ -65,7 +68,7 @@ class Limits:
             nonlocal seen
             message = await receive()
             seen += len(message.get("body", b""))
-            if seen > BODY:
+            if seen > body:
                 raise HTTPException(413, "Request too large")
             return message
 

@@ -222,6 +222,16 @@ CREATE TABLE IF NOT EXISTS deletion_requests(
  created INTEGER NOT NULL, closed INTEGER, actor TEXT REFERENCES users, PRIMARY KEY(space,id),
  FOREIGN KEY(space,lead) REFERENCES leads(space,id));
 -- End W4.
+-- W2 knowledge sources: an agent's own material (pasted text, files read as text, fetched pages) for search and
+-- AI drafting. chunks is the full-text index: words is the folded, tokenized text; text is what search returns.
+CREATE TABLE IF NOT EXISTS knowledge_sources(
+ space TEXT, id TEXT, agent TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('text','file','url')),
+ title TEXT NOT NULL, body TEXT NOT NULL, chars INTEGER NOT NULL, actor TEXT NOT NULL, created INTEGER NOT NULL,
+ PRIMARY KEY(space,id), FOREIGN KEY(space,agent) REFERENCES agents(space,id));
+CREATE INDEX IF NOT EXISTS agent_sources ON knowledge_sources(space,agent);
+CREATE VIRTUAL TABLE IF NOT EXISTS source_chunks USING fts5(
+ words, text UNINDEXED, space UNINDEXED, agent UNINDEXED, source UNINDEXED);
+-- End W2.
 CREATE INDEX IF NOT EXISTS history ON calls(space,created DESC);
 CREATE INDEX IF NOT EXISTS due_jobs ON jobs(status,due);
 CREATE INDEX IF NOT EXISTS pending ON tasks(space,closed,due);
