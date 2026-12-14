@@ -1,10 +1,11 @@
 """The conversation loop for one answered call.
 
 Deterministic first: the agent's escalation rules and approved answers decide with the same matching as the
-app's practice calls (knowledge.py, copied unchanged). Only when neither applies does the Brain, an AI model,
-answer, inside a system prompt built from the agent's own approved text; a reply with a number the approved text
-does not contain is replaced by the fallback answer. At the end the Brain may suggest the outcome, which is kept
-only if it is in the workspace's list; anything else is Escalated.
+app's practice calls (knowledge.py, copied unchanged). An unmatched question gets the fallback answer, unless
+VOICE_ENGINE_BRAIN=answers lets the Brain, an AI model, answer inside a system prompt built from the agent's own
+approved text; a Brain reply with any number, amount or percentage the approved text does not contain is replaced
+by the fallback answer. At the end the Brain may suggest the outcome, which is kept only if it is in the
+workspace's list; anything else is Escalated.
 """
 import re
 import time
@@ -23,6 +24,18 @@ FAREWELL = {"English": "Thank you for calling. Goodbye.",
 GOODBYE = {"English": ["bye", "goodbye"], "Hindi": ["अलविदा", "बाय"], "Marathi": ["बाय", "निरोप"]}
 UNSURE = "HANDOFF"  # the Brain's word for "hand this call to a person"
 DIGITS = re.compile(r"\d+")
+# Number words (English, Hindi, Marathi), currency and percentage words: a Brain reply may use one only if the
+# approved text does. Matched as whole words after knowledge.words() folding (so हज़ार is हजार).
+NUMBERISH = set(knowledge.words(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+    "seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand lakh lakhs "
+    "crore crores million billion half quarter dozen first second third rupee rupees rs inr percent percentage "
+    "discount "
+    "एक दो तीन चार पांच पाँच छह छः सात आठ नौ दस ग्यारह बारह बीस पच्चीस तीस चालीस पचास साठ सत्तर अस्सी नब्बे सौ "
+    "हज़ार हजार लाख करोड़ आधा डेढ़ ढाई रुपये रुपए रुपया रु प्रतिशत छूट "
+    "दोन पाच सहा नऊ दहा अकरा बारा वीस पंचवीस चाळीस पन्नास ऐंशी नव्वद शंभर कोटी अर्धा दीड अडीच रुपयांचा रुपयांची "
+    "रुपयांनी टक्के टक्का सवलत"))
+SYMBOLS = ("₹", "%", "$", "€", "£")
 LONGEST = 400  # characters the Brain may say in one turn
 
 
@@ -41,14 +54,21 @@ def system_prompt(profile, language):
             f"Approved answers:\n{answers}\n"
             f"If no approved answer fits, reply exactly: {profile['answer']}\n"
             "Never invent fees, prices, dates, times, names, offers or policies; use only facts in the approved answers.\n"
+            "Write every number in digits, exactly as the approved answers write it.\n"
             f"If you are unsure, or the caller wants a person, reply with only the word {UNSURE}.")
 
 
+def numbers(text):
+    """The digits, number words, currency or percentage words and symbols in `text`."""
+    return (set(DIGITS.findall(text)) | (set(knowledge.words(text)) & NUMBERISH)
+            | {symbol for symbol in SYMBOLS if symbol in text})
+
+
 def guarded(reply, profile):
-    """The Brain's reply, or the fallback answer when it is empty, too long or names a number not in the
-    approved text (a fee or a date it may have invented)."""
+    """The Brain's reply, or the fallback answer when it is empty, too long or has a number, amount or
+    percentage in any form that the approved text does not (a fee, date or discount it may have invented)."""
     approved = " ".join([profile["greeting"], profile["answer"], *(e["answer"] for e in profile["knowledge"])])
-    if not reply or len(reply) > LONGEST or not set(DIGITS.findall(reply)) <= set(DIGITS.findall(approved)):
+    if not reply or len(reply) > LONGEST or not numbers(reply) <= numbers(approved):
         return profile["answer"]
     return reply
 
@@ -71,9 +91,11 @@ def said(text, phrases):
     return any(knowledge.contains(heard, knowledge.words(p)) for p in phrases)
 
 
-def converse(profile, language, channel, speech, brain, ended, clock=time.monotonic, max_seconds=600, silence=10):
+def converse(profile, language, channel, speech, brain, ended, clock=time.monotonic, max_seconds=600, silence=10,
+             brain_answers=False):
     """Run the call until goodbye, escalation, silence, hang-up or max duration. Never raises: a failure ends the
-    call as Escalated and keeps the transcript so far."""
+    call as Escalated and keeps the transcript so far. Without `brain_answers` an unmatched question gets the
+    fallback answer and the Brain only suggests the outcome."""
     result, turns, start = Result(), [], clock()
 
     def say(text):
@@ -114,6 +136,8 @@ def converse(profile, language, channel, speech, brain, ended, clock=time.monoto
                 break
             if entry:
                 reply = entry["answer"]
+            elif not brain_answers:
+                reply = profile["answer"]
             else:
                 try:
                     reply = brain.chat(system_prompt(profile, language), turns + [{"role": "user", "text": text}])

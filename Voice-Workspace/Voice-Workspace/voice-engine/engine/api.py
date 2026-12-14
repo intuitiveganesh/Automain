@@ -2,6 +2,8 @@
 import hmac
 import logging
 import re
+import threading
+import time
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 from urllib.parse import parse_qsl
@@ -9,10 +11,11 @@ from xml.sax.saxutils import escape
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
 
 from . import config, providers, real
-from .service import Engine
+from .service import RETRY_SECONDS, Engine
 from .store import Store
 
 log = logging.getLogger("voice-engine")
@@ -55,10 +58,24 @@ async def body(request):
 
 
 def create_app(engine: Engine):
+    """Handlers read the request on the event loop and do everything else (SQLite, vendor calls) in the thread
+    pool, so a slow app or vendor never stalls other webhooks."""
     @asynccontextmanager
     async def lifespan(app):
-        engine.recover()
+        await run_in_threadpool(engine.recover)
+        stop = threading.Event()
+
+        def retry():  # undelivered events, now and then every RETRY_SECONDS
+            while True:
+                try:
+                    engine.retry()
+                except Exception as error:
+                    log.warning("event retry failed: %s", type(error).__name__)
+                if stop.wait(RETRY_SECONDS):
+                    return
+        threading.Thread(target=retry, daemon=True).start()
         yield
+        stop.set()
 
     app = FastAPI(title="Voice engine", lifespan=lifespan, docs_url=None, redoc_url=None)
     s = engine.settings
@@ -69,11 +86,13 @@ def create_app(engine: Engine):
             raise HTTPException(401, "Invalid key")
 
     async def plivo(request):
-        """Form parameters of a Plivo webhook whose signature matches the public URL Plivo called."""
+        """Form parameters of a Plivo webhook signed for the public URL Plivo called, with a nonce never seen before."""
         raw = await body(request)
-        if not engine.telephony.verify(s.public_url + request.url.path, request.headers):
-            raise HTTPException(401, "Invalid signature")
-        return dict(parse_qsl(raw.decode("utf-8", "replace")))
+        params = dict(parse_qsl(raw.decode("utf-8", "replace"), keep_blank_values=True))
+        nonce = engine.telephony.verify(s.public_url + request.url.path, request.headers, params)
+        if not nonce or not await run_in_threadpool(engine.store.fresh, nonce, int(time.time())):
+            raise HTTPException(401, "Invalid or repeated signature")
+        return params
 
     def known(ident, token):
         row = engine.store.call(ident) if re.fullmatch(r"c_[a-zA-Z0-9_-]{1,96}", ident) else None
@@ -88,7 +107,7 @@ def create_app(engine: Engine):
             intent = Intent.model_validate_json(await body(request))
         except ValidationError:
             raise HTTPException(422, "Malformed intent") from None
-        new, view = engine.create(intent)
+        new, view = await run_in_threadpool(engine.create, intent)
         return JSONResponse(view, status_code=201 if new else 200)
 
     @app.get("/v1/calls/{ident}")
@@ -99,19 +118,24 @@ def create_app(engine: Engine):
             raise HTTPException(404, "Unknown call")
         return engine.view(row)
 
+    def answer_call(ident, token, provider):
+        known(ident, token)
+        # A live call asked for again gets the same room; only a call that is over is hung up.
+        return dial(engine.media.sip_uri(ident)) if engine.answered(ident, provider) else xml("<Hangup/>")
+
     @app.post("/plivo/{ident}/{token}/answer")
     async def answer(request: Request, ident: str, token: str):
         params = await plivo(request)
+        return await run_in_threadpool(answer_call, ident, token, params.get("CallUUID") or None)
+
+    def hangup_call(ident, token, status):
         known(ident, token)
-        if not engine.answered(ident, params.get("CallUUID") or None):
-            return xml("<Hangup/>")
-        return dial(engine.media.sip_uri(ident))
+        engine.hung_up(ident, status)
 
     @app.post("/plivo/{ident}/{token}/hangup")
     async def hangup(request: Request, ident: str, token: str):
         params = await plivo(request)
-        known(ident, token)
-        engine.hung_up(ident, params.get("CallStatus", ""))
+        await run_in_threadpool(hangup_call, ident, token, params.get("CallStatus", ""))
         return Response(status_code=204)
 
     @app.post("/plivo/inbound")
@@ -121,16 +145,19 @@ def create_app(engine: Engine):
         caller = caller if caller.startswith("+") else "+" + caller
         if not s.inbound_profile or not re.fullmatch(E164, caller) or not params.get("CallUUID"):
             return xml("<Speak>Sorry, this line is not taking calls.</Speak>", "<Hangup/>")
-        return dial(engine.media.sip_uri(engine.inbound(params["CallUUID"], caller)))
+        ident = await run_in_threadpool(engine.inbound, params["CallUUID"], caller)
+        return dial(engine.media.sip_uri(ident))
+
+    def inbound_ended(provider, status):
+        with engine.store.tx() as db:
+            row = db.execute("SELECT id FROM calls WHERE provider=? AND direction='inbound'", (provider,)).fetchone()
+        if row:
+            engine.hung_up(row["id"], status)
 
     @app.post("/plivo/inbound/hangup")
     async def inbound_hangup(request: Request):
         params = await plivo(request)
-        with engine.store.tx() as db:
-            row = db.execute("SELECT id FROM calls WHERE provider=? AND direction='inbound'",
-                             (params.get("CallUUID", ""),)).fetchone()
-        if row:
-            engine.hung_up(row["id"], params.get("CallStatus", ""))
+        await run_in_threadpool(inbound_ended, params.get("CallUUID", ""), params.get("CallStatus", ""))
         return Response(status_code=204)
 
     @app.get("/health")

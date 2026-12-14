@@ -7,10 +7,12 @@ class Telephony(Protocol):
     def place_call(self, call_id: str, to: str, answer_url: str, hangup_url: str, time_limit: int) -> str:
         """Dial `to`; returns the provider's id. Answer and hang-up arrive later through the engine."""
 
-    def hang_up(self, provider_id: str) -> None: ...
+    def hang_up(self, provider_id: str, ringing: bool = False) -> None:
+        """End a call; `ringing` when it may not have been answered yet."""
 
-    def verify(self, url: str, headers) -> bool:
-        """Whether a webhook request to `url` carries the provider's valid signature."""
+    def verify(self, url: str, headers, params: dict) -> str | None:
+        """The request's nonce if a webhook POST to `url` with form `params` carries the provider's valid
+        signature, else None. The caller rejects a nonce it has seen before."""
 
 
 class Channel(Protocol):
@@ -58,11 +60,11 @@ class FakeTelephony:
             self.engine.spawn(lambda: self.engine.hung_up(call_id, status))
         return "fake-" + call_id
 
-    def hang_up(self, provider_id):
+    def hang_up(self, provider_id, ringing=False):
         self.hung.append(provider_id)
 
-    def verify(self, url, headers):
-        return False
+    def verify(self, url, headers, params):
+        return None
 
 
 class FakeChannel:

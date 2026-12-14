@@ -15,7 +15,8 @@ from fastapi.testclient import TestClient
 from engine import agent
 from tests.helpers import BUSY, NUMBER, Base as EngineBase
 
-SAAS = Path(__file__).resolve().parent.parent.parent / "saas"
+# The app to test against: this checkout's saas/, or VOICE_ENGINE_APP_SOURCE (e.g. an integration checkout's saas/).
+SAAS = Path(os.getenv("VOICE_ENGINE_APP_SOURCE") or Path(__file__).resolve().parent.parent.parent / "saas")
 sys.path.append(str(SAAS))  # appended, so this folder's own `tests` and `engine` packages win
 import core  # noqa: E402  (the app's modules)
 import limits  # noqa: E402

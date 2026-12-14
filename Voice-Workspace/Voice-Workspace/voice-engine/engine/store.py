@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS calls(
   intent TEXT, token TEXT NOT NULL, state TEXT NOT NULL, reason TEXT, outcome TEXT, provider TEXT,
   created INTEGER NOT NULL, answered REAL, ended REAL, seconds INTEGER, UNIQUE(tenant, idem));
 CREATE INDEX IF NOT EXISTS calls_provider ON calls(provider);
+CREATE UNIQUE INDEX IF NOT EXISTS calls_inbound ON calls(provider) WHERE direction='inbound';
+CREATE TABLE IF NOT EXISTS nonces(nonce TEXT PRIMARY KEY, seen INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS events(
   id TEXT PRIMARY KEY, call TEXT NOT NULL UNIQUE, type TEXT NOT NULL, body BLOB, state TEXT NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0, status INTEGER, created INTEGER NOT NULL, updated INTEGER NOT NULL);
@@ -37,6 +39,12 @@ class Store:
             raise
         finally:
             db.close()
+
+    def fresh(self, nonce, now, keep=7 * 86400):
+        """True the first time a webhook nonce is seen; nonces are kept for `keep` seconds."""
+        with self.tx() as db:
+            db.execute("DELETE FROM nonces WHERE seen<?", (now - keep,))
+            return db.execute("INSERT OR IGNORE INTO nonces VALUES(?,?)", (nonce, now)).rowcount == 1
 
     def call(self, ident):
         with self.tx() as db:
