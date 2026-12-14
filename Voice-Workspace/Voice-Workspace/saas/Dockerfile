@@ -5,7 +5,9 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
     && groupadd -g 11001 pilot && useradd -u 11001 -g pilot --no-create-home pilot \
     && mkdir -p /var/lib/voice-workspace && chown pilot:pilot /var/lib/voice-workspace
-COPY app.py billing.py business.py connectors.py core.py identity.py schema.sql ./
+# Every module, the schema and the solution catalog. tests/ and data/ are excluded by .dockerignore.
+COPY *.py schema.sql ./
+COPY solutions/ solutions/
 COPY static/ static/
 USER pilot
 EXPOSE 8100
