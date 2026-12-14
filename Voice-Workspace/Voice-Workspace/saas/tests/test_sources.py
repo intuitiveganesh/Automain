@@ -155,6 +155,7 @@ class FakeWeb:
 
     def __call__(self, request):
         self.seen.append((str(request.url), request.headers.get("host"), request.extensions.get("sni_hostname")))
+        self.encoding = request.headers.get("accept-encoding")
         status, headers, body = self.routes[str(request.url)]
         return httpx.Response(status, headers=headers, content=body)
 
@@ -222,6 +223,7 @@ class Pages(Base):
                              ("https://internal.example.test/", "::1"),  # IPv6 loopback
                              ("https://internal.example.test/", "fe80::1"),  # IPv6 link-local
                              ("https://internal.example.test/", "fd00::1"),  # IPv6 unique local
+                             ("https://internal.example.test/", "fec0::1"),  # IPv6 site-local (deprecated)
                              ("https://internal.example.test/", "::ffff:127.0.0.1"),  # IPv4-mapped loopback
                              ("https://internal.example.test/", "2002:7f00:1::"),  # 6to4 around 127.0.0.1
                              ("https://[::1]/", "93.184.215.14"),  # literal IPv6 loopback
@@ -261,6 +263,21 @@ class Pages(Base):
                                       (200, {"content-type": "text/plain"}, b"a" * (sources.PAGE_BYTES + 1))]:
             res, _ = self.fetch("https://college.example.test/", {"https://93.184.215.14/": (status, headers, body)}, public)
             self.assertEqual(res.status_code, 422, (status, headers))
+
+    def test_no_compression(self):
+        """Identity only, so a small compressed body cannot inflate past the 2 MB check while it is read."""
+        public = resolver_for("93.184.215.14")
+        res, web = self.fetch("https://college.example.test/", {"https://93.184.215.14/": (200, {"content-type": "text/plain"}, b"ok")}, public)
+        self.assertEqual((res.status_code, web.encoding), (200, "identity"))
+        res, _ = self.fetch("https://college.example.test/", {"https://93.184.215.14/": (
+            200, {"content-type": "text/plain", "content-encoding": "gzip"}, __import__("gzip").compress(b"a" * 1000))}, public)
+        self.assertEqual(res.status_code, 422)
+
+    def test_unsendable_addresses_are_plain_422(self):
+        public = resolver_for("93.184.215.14")
+        for url in ["https://bücher.example.test/", "https://college.example.test/\x00"]:
+            res, web = self.fetch(url, {}, public)
+            self.assertEqual((res.status_code, res.json()["detail"], web.seen), (422, "Enter a valid web address", []), url)
 
     def test_network_failure_is_a_plain_message(self):
         def broken(request):

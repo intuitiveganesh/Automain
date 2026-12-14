@@ -152,7 +152,7 @@ def public(text):
         if inner:
             return public(str(inner))
     return (addr.is_global and not (addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_multicast
-            or addr.is_reserved or addr.is_unspecified) and (addr.version == 6 or addr not in CGNAT))
+            or addr.is_reserved or addr.is_unspecified or getattr(addr, "is_site_local", False)) and (addr.version == 6 or addr not in CGNAT))
 
 
 def refuse(message):
@@ -199,13 +199,16 @@ def fetch(url):
                 pinned = "https://" + (f"[{address}]" if ":" in address else address) + (part.path or "/") + (
                     "?" + part.query if part.query else "")
                 extensions = {} if _literal(host) else {"sni_hostname": host}  # the certificate must match the name
-                with client.stream("GET", pinned, headers={"Host": host, "Accept": "text/html, text/plain"},
+                with client.stream("GET", pinned, headers={"Host": host, "Accept": "text/html, text/plain",
+                                                              "Accept-Encoding": "identity"},  # no compression bomb
                                    extensions=extensions) as res:
                     if res.is_redirect:
                         url = urljoin(url, res.headers.get("location", ""))
                         continue
                     if res.status_code != 200:
                         refuse(f"The page did not load (status {res.status_code})")
+                    if res.headers.get("content-encoding", "identity").strip().lower() not in ("", "identity"):
+                        refuse("That page was sent compressed, which is not supported")
                     kind = res.headers.get("content-type", "").split(";")[0].strip().lower()
                     if kind not in ("text/html", "text/plain"):
                         refuse("Only web pages and plain text can be added")
@@ -221,6 +224,8 @@ def fetch(url):
             refuse("That address redirects too many times")
     except httpx.HTTPError:
         refuse("That page could not be loaded")
+    except (httpx.InvalidURL, UnicodeError, ValueError):  # a name or path httpx cannot send, e.g. an IDN Host header
+        refuse("Enter a valid web address")
 
 
 # --- Endpoints ---
