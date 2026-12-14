@@ -14,6 +14,7 @@ import connectors
 import core
 
 NUMBER, OTHER, NEW = "+910000012345", "+910000054321", "+910000077777"
+STAFF = "+910000099999"
 ACCEPTED = {"tenant_id": "sandbox", "test": False, "channel": "pstn", "call_id": "c_live1", "state": "queued"}
 
 
@@ -30,6 +31,10 @@ class Live(Base):
         self.agent = self.state()["agents"][0]["id"]
         self.lead_id = self.lead("Sample", "l-1", phone=NUMBER)
         self.serial = 0
+        # Live campaigns need at least one protected staff number (fail-safe); this one is never a lead's.
+        r = self.client.put(self.url + "/protected-numbers", json={"numbers": [{"phone": STAFF, "label": "Desk"}]},
+                            headers={"Idempotency-Key": "protected"})
+        self.assertEqual(r.status_code, 200, r.text)
 
     def state(self):
         return self.client.get(self.url).json()
@@ -361,7 +366,8 @@ class Outbound(Live):
             self.client.put(self.url + "/settings", json={"actions": [], "paused": False})
             with core.tx() as db:
                 db.execute("DELETE FROM do_not_contact")
-                db.execute("UPDATE live_audience SET state='done'")
+                # The leads are reused: move these attempts past the gap between attempts (guard.SPACING).
+                db.execute("UPDATE live_audience SET state='done',updated=updated-14400")
 
 
 @patch("live.httpx.post")

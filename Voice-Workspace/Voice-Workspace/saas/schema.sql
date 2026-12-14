@@ -159,6 +159,16 @@ CREATE TABLE IF NOT EXISTS lead_links(
  space TEXT, lead TEXT, link TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(space,lead),
  FOREIGN KEY(space,lead) REFERENCES leads(space,id));
 -- End checkout links.
+-- W4 calling rules: owner-set staff numbers campaigns never dial (E.164, shown masked, at most 10), and data
+-- deletion requests the owner completes by hand (the app never deletes on its own; actor = who marked it done).
+CREATE TABLE IF NOT EXISTS protected_numbers(
+ space TEXT REFERENCES spaces, id TEXT, phone TEXT NOT NULL, label TEXT NOT NULL, updated INTEGER NOT NULL,
+ PRIMARY KEY(space,id), UNIQUE(space,phone));
+CREATE TABLE IF NOT EXISTS deletion_requests(
+ space TEXT, id TEXT, lead TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('open','done')),
+ created INTEGER NOT NULL, closed INTEGER, actor TEXT REFERENCES users, PRIMARY KEY(space,id),
+ FOREIGN KEY(space,lead) REFERENCES leads(space,id));
+-- End W4.
 CREATE INDEX IF NOT EXISTS history ON calls(space,created DESC);
 CREATE INDEX IF NOT EXISTS due_jobs ON jobs(status,due);
 CREATE INDEX IF NOT EXISTS pending ON tasks(space,closed,due);

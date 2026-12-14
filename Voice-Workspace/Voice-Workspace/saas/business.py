@@ -8,6 +8,7 @@ from pydantic import Field, StringConstraints
 import automation
 import billing
 import connectors
+import guard
 import knowledge
 import live
 import reports
@@ -338,6 +339,7 @@ def record_call(db, space, actor, owner, ident, agent, contact, campaign, langua
                 language, name, json.dumps(transcript), seconds, now()))
     if insight:
         db.execute("INSERT INTO call_insights VALUES(?,?,?,?)", (space, ident, *insight))
+    guard.after_call(db, space, actor, contact["id"], name, ident)  # Opted out / Data deletion: before any action queues
     next_task, due = outcome["next"], now() + outcome["due"]
     if next_task:
         db.execute("INSERT INTO tasks(space,id,call,owner,note,due) VALUES(?,?,?,?,?,?)",
@@ -413,19 +415,32 @@ def advance(request: Request, space: str, ident: str, action: Literal["run", "pa
             elif action == "run":
                 audience = rows(db, """SELECT a.lead,l.voice FROM audience a JOIN leads l
                                   ON l.space=a.space AND l.id=a.lead WHERE a.space=? AND campaign=?
-                                  AND state='queued' ORDER BY a.rowid LIMIT 11""", space, ident)
-                for person in audience[:10]:
+                                  AND state='queued' ORDER BY a.rowid""", space, ident)
+                taken = 0
+                for person in audience:
+                    if taken == 10:
+                        break
                     person["voice"] = person["voice"] and not do_not_contact(db, space, person["lead"])
-                    if person["voice"]:
+                    # Calling rules; the reason is kept like a live exclusion. 'spacing' stays queued for a later run.
+                    rule = person["voice"] and guard.block_reason(db, space, person["lead"],
+                                                                  phone(db, space, person["lead"]))
+                    if rule == "spacing":
+                        continue
+                    taken += 1
+                    if rule:
+                        db.execute("INSERT INTO live_audience VALUES(?,?,?,NULL,'excluded',?,NULL,?)",
+                                   (space, ident, person["lead"], rule, now()))
+                    elif person["voice"]:
                         simulate(db, space, actor, Call(lead=person["lead"], agent=c["agent"],
                                  language=c["language"], outcome="Callback"), ident)
                     db.execute("UPDATE audience SET state=? WHERE space=? AND campaign=? AND lead=?",
-                               ("done" if person["voice"] else "excluded", space, ident, person["lead"]))
-                if len(audience) <= 10:
+                               ("done" if person["voice"] and not rule else "excluded", space, ident, person["lead"]))
+                if not live.still_open(db, space, ident):
                     status = "done"
             db.execute("UPDATE campaigns SET status=? WHERE space=? AND id=?", (status, space, ident))
             audit(db, space, actor, "campaign."+status, ident)
-            return {"id": ident, "status": status}
+            spacing = guard.waiting(db, space, ident) if action == "run" else 0
+            return {"id": ident, "status": status} | ({"spacing": spacing} if spacing else {})
 
         result = once(db, request, space, actor, "campaign/"+ident, {"action":action}, run)
     live.send(space, ident, intents)  # after commit: no transaction spans the Control Plane call
