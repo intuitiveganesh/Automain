@@ -105,12 +105,12 @@ def build(db, space, owner, first, last, low, high):
                       "overdue": sum(not t["closed"] and t["due"] <= at for t in tasks),
                       "measured": len(waits), "median_seconds": statistics.median(waits) if waits else None,
                       "p90_seconds": nearest_rank(waits, 90)},
-        "campaigns": campaigns,
-        "whatsapp": {r["status"]: r["n"] for r in whatsapp},
         "minutes": {"used_seconds": sum(used.values()),
                     "daily": [{"day": d, "seconds": used.get(d, 0)} for d in days]},
     }
-    if owner:  # money: what was bought and paid, as in the owner-only part of the snapshot
+    if owner:  # campaigns, jobs and money are owner-only, as in the snapshot
+        report["campaigns"] = campaigns
+        report["whatsapp"] = {r["status"]: r["n"] for r in whatsapp}
         bought = db.execute("""SELECT coalesce(sum(delta),0) FROM ledger WHERE space=? AND substr(event,1,6)='order/'
                                AND at>=? AND at<?""", (space, low, high)).fetchone()[0]
         paid = db.execute("""SELECT count(*),coalesce(sum(paise),0) FROM orders WHERE space=? AND status='paid'
@@ -140,11 +140,11 @@ def table(r):
     out += [("calls.by_outcome", g["name"], g["calls"]) for g in c["outcomes"]]
     out += [("calls.by_language", g["name"], g["calls"]) for g in c["languages"]]
     out += [("followups." + k, "", "" if v is None else v) for k, v in f.items()]
-    for camp in r["campaigns"]:
+    for camp in r.get("campaigns", []):
         out += [("campaign." + k, camp["name"], camp[k]) for k in ("audience", "dialed", "done", "unreached",
                                                                      "queued", "excluded")]
         out += [("campaign.excluded." + k, camp["name"], n) for k, n in camp["excluded_by"].items()]
-    out += [("whatsapp.jobs", k, n) for k, n in r["whatsapp"].items()]
+    out += [("whatsapp.jobs", k, n) for k, n in r.get("whatsapp", {}).items()]
     out += [("minutes.used_seconds", d["day"], d["seconds"]) for d in r["minutes"]["daily"]]
     out += [("money." + k, "", v) for k, v in r.get("money", {}).items()]
     return out

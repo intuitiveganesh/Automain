@@ -100,7 +100,7 @@ Under Automations an owner writes rules: when a call ends with an outcome (or an
 
 ## Reports
 
-**Reports** (under Operations, for owners and staff) shows counts for a range of IST calendar days: presets for 7 days, 30 days and this month, or two chosen dates. `from` and `to` are both included. Without them the range is the last 7 days ending today. A range may cover at most 92 days, and a start after the end is refused. Every number is counted by SQL or Python from stored rows when the page loads. Nothing is estimated, sampled or decided by an AI model. Money figures are returned to owners only. `/reports.csv` has one row per number: `Metric`, `Day or group` (an IST day, a name, or empty for a total) and `Value`. It uses the inbox export's formula neutralising and a UTF-8 byte order mark.
+**Reports** (under Operations, for owners and staff) shows counts for a range of IST calendar days: presets for 7 days, 30 days and this month, or two chosen dates. `from` and `to` are both included. Without them the range is the last 7 days ending today. A range may cover at most 92 days, and a start after the end is refused. Every number is counted by SQL or Python from stored rows when the page loads. Nothing is estimated, sampled or decided by an AI model. Campaign results, WhatsApp job counts and money figures are returned to owners only, as in the workspace snapshot. `/reports.csv` has one row per number: `Metric`, `Day or group` (an IST day, a name, or empty for a total) and `Value`. It uses the inbox export's formula neutralising and a UTF-8 byte order mark.
 
 A call belongs to the IST day of `calls.created`, the time it was recorded. For a live call that is when the Control Plane reported it, not when it started.
 

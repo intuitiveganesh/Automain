@@ -245,9 +245,14 @@ class Reports(Base):
         self.call("a", core.now())
         seen = self.report(client=staff)
         self.assertNotIn("money", seen)
+        # Campaigns and jobs are owner-only in the snapshot, so their totals are too.
+        self.assertNotIn("campaigns", seen)
+        self.assertNotIn("whatsapp", seen)
         self.assertEqual(seen["calls"]["total"], 1)
         text = staff.get(self.url + "/reports.csv").text
         self.assertNotIn("money.", text)
+        self.assertNotIn("campaign.", text)
+        self.assertNotIn("whatsapp.", text)
         self.assertIn("calls.total", text)
 
     def test_access_is_workspace_scoped(self):

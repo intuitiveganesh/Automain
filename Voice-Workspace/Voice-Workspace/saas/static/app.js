@@ -602,7 +602,7 @@ async function loadReports(moved){
     if(moved)$('reportrange').querySelector('[aria-pressed="true"]')?.focus();
 }
 function reportBody(r){
-    const c=r.calls,f=r.followups,m=r.money,jobs=Object.entries(r.whatsapp).map(([name,calls])=>({name,calls}));
+    const c=r.calls,f=r.followups,m=r.money,jobs=Object.entries(r.whatsapp||{}).map(([name,calls])=>({name,calls}));
     const tiles=[['Calls',c.total,`${c.practice} practice · ${c.live} live`,2,'blue'],['Escalated',pct(c.escalation_rate),`${c.escalated} of ${c.total} calls`,14,'red'],
         ['Follow-ups resolved',`${f.resolved} of ${f.created}`,`${f.open} open · ${f.overdue} overdue`,16,'green'],['Minutes used',dur(r.minutes.used_seconds)+' min','Debited for calls, min:sec',15,'amber']];
     const measured=f.measured<f.resolved?` ${f.resolved-f.measured} resolved before times were recorded are left out.`:'';
@@ -618,11 +618,11 @@ function reportBody(r){
             ${item('Median time to resolve','From the call to the follow-up being completed',pill(span(f.median_seconds)))}
             ${item('90th percentile','Nine in ten were resolved within this time',pill(span(f.p90_seconds)))}
             <p class="tiny sm">Measured on ${f.measured} resolved follow-ups.${measured}</p>`)}
-        ${card('<h2>WhatsApp jobs</h2><p class="sub">Status of WhatsApp actions queued after calls in this range</p>'+hbars(jobs,jobs.reduce((a,j)=>a+j.calls,0)))}</div>
+        ${!r.whatsapp?'':card('<h2>WhatsApp jobs</h2><p class="sub">Status of WhatsApp actions queued after calls in this range</p>'+hbars(jobs,jobs.reduce((a,j)=>a+j.calls,0)))}</div>
         ${m?`<div class="card inner sp"><h2>Purchases</h2><p class="sub">Paid orders in this range · owners only</p>
             ${item('Minutes bought','Credited by paid orders; trial minutes are not included',pill(dur(m.seconds_bought)+' min'))}
             ${item('Paid orders','Test or practice payments',pill(m.paid_orders))}${item('Order total','Sum of paid orders',pill(money(m.paid_paise)))}</div>`:''}
-        <div class="card inner sp"><h2>Campaigns</h2><p class="sub">Campaigns created in this range · each contact as it stands now</p>${campaignTable(r.campaigns)}</div>`;
+        ${r.campaigns?`<div class="card inner sp"><h2>Campaigns</h2><p class="sub">Campaigns created in this range · each contact as it stands now</p>${campaignTable(r.campaigns)}</div>`:''}`;
 }
 function hbars(list,total){
     if(!list.length)return empty('Nothing recorded in this range.');
