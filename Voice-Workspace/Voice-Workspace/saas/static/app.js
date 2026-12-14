@@ -28,7 +28,7 @@ by=(list,id)=>list.find(a=>a.id===id), person=id=>by(t.leads,id),
 nameOf=id=>esc(person(id)?.name), owner=()=>t.role==='owner',
 post=(path,data,key)=>api(base()+path,'POST',data,key),
 base=()=>'/api/spaces/'+sid, getKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join(''),
-badge=s=>pill(s,['paid','done','delivered','Booked','active'].includes(s)?'green':['failed','dead','review','Escalated'].includes(s)?'red':['Callback','paused','queued','pending'].includes(s)?'amber':'blue'),
+badge=s=>pill(s,['paid','done','delivered','read','Booked','active'].includes(s)?'green':['failed','dead','review','Escalated'].includes(s)?'red':['Callback','paused','queued','pending'].includes(s)?'amber':'blue'),
 entry=(title,note,tag,act)=>btn(`<span><b>${esc(title)}</b><small>${esc(note)}</small></span>${tag}`,act,'entry'),
 item=(title,note,control)=>`<div class="item"><div class="grow"><h4>${esc(title)}</h4><p class="sub">${esc(note)}</p></div>${control}</div>`,
 submit=title=>`<button type="submit" class="primary">${title}</button>`;
@@ -330,17 +330,18 @@ function batch(id,action){
         });
 }
 function jobRow(j){
-    return item(actions()[j.action]||j.action,j.status+' · '+j.attempts+' attempts'+(j.message?' · “'+j.message+'”':''),
-        ['queued','failed'].includes(j.status)?btn('Review','job:'+j.id,'link'):badge(j.status));
+    const live=j.action==='whatsapp'&&t.whatsapp?.live;
+    return item(actions()[j.action]||j.action,j.status+' · '+j.attempts+' attempts'+(j.reason?' · '+j.reason:'')+(j.message?' · “'+j.message+'”':''),
+        !live&&['queued','failed'].includes(j.status)?btn('Review','job:'+j.id,'link'):badge(j.status));
 }
 function automations(){
     return head('Automations','Choose what to queue after a completed call.',btn('Edit rules','rules','primary',7))+
         `<div class="three">${Object.entries(actions()).map(([k,n],i)=>card(`<div class="row">${tile([18,21,3][i%3],['green','blue','violet'][i%3])}${pill(t.workspace.actions.includes(k)?'On':'Off')}</div><h3 class="sp">${n}</h3>`)).join('')}</div>
         <div class="card inner sp"><div class="row"><h2>Message rules</h2>${btn('New rule','rule','link',11)}</div>
         <p class="sub">After a call ends with an outcome, queue an action with your message. Once an action has a rule, only active matching rules queue it. Pausing a rule sends fewer messages.</p>
-        ${t.rules.map(r=>item(r.name,(r.outcome==='*'?'Any outcome':r.outcome)+' → '+(actions()[r.action]||r.action)+' · '+(r.delay?'after '+r.delay/60+' min':'right away'),
+        ${t.rules.map(r=>item(r.name,(r.outcome==='*'?'Any outcome':r.outcome)+' → '+(actions()[r.action]||r.action)+' · '+(r.delay?'after '+r.delay/60+' min':'right away')+(r.wa_template?' · template '+r.wa_template:''),
             `<div class="line">${badge(r.active?'active':'paused')}${btn('Edit','rule:'+r.id,'link')}</div>`)).join('')||empty('No rules yet. Calls queue a plain action for each enabled automation.')}</div>
-        <div class="card inner sp"><h2>Practice queue</h2><p class="sub">Delivery outcomes here are simulations. n8n staging runs separately.</p>
+        <div class="card inner sp"><h2>Practice queue</h2><p class="sub">${t.whatsapp.live?'WhatsApp jobs are sent live through Meta. Other delivery outcomes here are simulations.':'Delivery outcomes here are simulations.'} n8n staging runs separately.</p>
         ${t.jobs.map(j=>`<div class="cut sm">${btn('Open call · '+nameOf(by(t.calls,j.call).lead),'detail:'+j.call,'link')}${jobRow(j)}</div>`).join('')||empty('No actions yet.')}</div>`;
 }
 function rules(){
@@ -388,6 +389,7 @@ function settings(){
     return head('Settings','Workspace and team')+`<div class="two">${card(`<h2>${esc(t.workspace.name)}</h2><p class="sub">Workspace ID · ${sid}</p>
         <div class="item">Timezone <b>Asia/Kolkata</b></div>
         <div class="item">Your role ${badge(t.role)}</div>
+        ${owner()?item('Live WhatsApp',t.whatsapp.live?'Meta Cloud API · '+t.whatsapp.inbound+' inbound messages counted':'Off · practice delivery only. Set by the operator in the server environment.',pill(t.whatsapp.live?'On':'Off',t.whatsapp.live?'green':'blue')):''}
         <div class="actions sp">${btn('Switch business','spaces')}${owner()?btn('Workspace controls','rules','link'):''}</div>`)}
         ${card(`<div class="row"><h2>Languages and outcomes</h2>${owner()?btn('Edit','solution','link'):''}</div>
         <p class="sub">Industry · ${esc(t.solution.pack_name)}</p>
@@ -485,7 +487,7 @@ async function copy(){
 // Message rules. The preview comes from the server so it renders exactly like queued messages.
 const fields=['name','business','agent','next_step','due'];
 function editRule(id){
-    const r=by(t.rules,id)||{name:'',outcome:'Callback',action:'whatsapp',template:'Hi {name}, thanks for calling {business}. Next step: {next_step} by {due}.',delay:600,active:true,version:0};
+    const r=by(t.rules,id)||{name:'',outcome:'Callback',action:'whatsapp',template:'Hi {name}, thanks for calling {business}. Next step: {next_step} by {due}.',delay:600,active:true,version:0,wa_params:[]};
     // Keep a rule's own outcome selectable even if it was removed from the list, so saving never widens it.
     const outs=['*',...outcomes(),...(r.outcome==='*'||outcomes().includes(r.outcome)?[]:[r.outcome])], acts=Object.keys(actions());
     panel(id?'Edit rule':'New rule',field('Rule name','name',r.name)+
@@ -494,15 +496,23 @@ function editRule(id){
         `<label>Message<textarea id="ruletemplate" name="template" maxlength="1000" required>${esc(r.template)}</textarea></label>`+
         `<div class="line wrap">${fields.map(f=>btn('{'+f+'}','chip:'+f,'chip')).join('')}</div>`+
         `<div class="feature green" id="rulepreview" aria-live="polite">Preview loads here.</div>`+
+        `<div id="rulewa" ${r.action==='whatsapp'?'':'hidden'}><h3>Live WhatsApp template</h3>`+
+        info('Live WhatsApp sends an approved Meta template, not the message above, which stays as the preview. Approve the template in WhatsApp Manager first, then enter its exact name and language.')+
+        `<label>Template name · optional<input name="wa_template" maxlength="512" pattern="[a-z0-9_]+" value="${esc(r.wa_template)}"></label>`+
+        `<label>Template language code<input name="wa_language" maxlength="6" pattern="[a-z]{2,3}(_[A-Z]{2})?" value="${esc(r.wa_language||'en')}"></label>`+
+        `<label>Body values in order · comma separated, from ${fields.join(', ')}<input name="wa_params" maxlength="120" value="${esc((r.wa_params||[]).join(', '))}"></label></div>`+
         `<label>Wait before sending · minutes<input name="delay" type="number" min="0" max="10080" step="any" value="${r.delay/60}"></label>`+
         check('Active','active',r.active)+info('WhatsApp messages still need the contact’s WhatsApp opt-in. Nothing leaves the app in practice mode.')+
         (id?btn('Delete this rule','delrule:'+id,'link'):''),
         'Save rule',async x=>{
+            const wa=acts[x.action]==='whatsapp'&&(x.wa_template||'').trim();
             await api(base()+'/rules'+(id?'/'+id:''),id?'PUT':'POST',{name:x.name,outcome:outs[x.outcome],action:acts[x.action],
-                template:x.template,delay:Math.round(Number(x.delay||0)*60),active:!!x.active,version:r.version});
+                template:x.template,delay:Math.round(Number(x.delay||0)*60),active:!!x.active,version:r.version,
+                ...(wa?{wa_template:wa,wa_language:(x.wa_language||'').trim(),wa_params:(x.wa_params||'').split(',').map(v=>v.trim()).filter(Boolean)}:{})});
             await refresh(5,'Rule saved');
         });
     $('ruletemplate').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>safely(preview),300)};
+    $('box').querySelector('select[name="action"]').onchange=e=>{$('rulewa').hidden=acts[e.target.value]!=='whatsapp'};
     return preview();
 }
 function deleteRule(id){

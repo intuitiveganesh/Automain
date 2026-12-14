@@ -7,7 +7,7 @@ staging delivery goes to a separate signed receiver.
 import json
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Request
 from pydantic import Field, StringConstraints
@@ -24,6 +24,9 @@ KNOWN = re.compile(r"\{(" + "|".join(FIELDS) + r")\}")
 SAMPLE = {"name": "Asha Sample", "business": "Demo Academy", "agent": "AI receptionist",
           "next_step": "Return the call", "due": "15 Dec, 11:00 am"}
 Template = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+# Meta template names are lowercase letters, digits and underscores; languages are codes like en, en_US, hi, mr.
+WaName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,512}$")]
+WaLanguage = Annotated[str, StringConstraints(pattern=r"^[a-z]{2,3}(_[A-Z]{2})?$")]
 
 
 class Rule(Input):
@@ -34,6 +37,10 @@ class Rule(Input):
     delay: int = Field(ge=0, le=604800)
     active: bool
     version: int = 0
+    # Live WhatsApp only: an approved Meta template and the placeholders that fill its body, in order.
+    wa_template: WaName | None = None
+    wa_language: WaLanguage | None = None
+    wa_params: list[Literal[FIELDS]] = Field(default=[], max_length=10)
 
 
 class Preview(Input):
@@ -58,6 +65,9 @@ def when(stamp):
 
 def check_rule(db, space, data, ident=""):
     check_template(data.template)
+    if data.wa_template or data.wa_language or data.wa_params:
+        require(data.action == "whatsapp", "Templates apply to WhatsApp rules only", 422)
+        require(data.wa_template and data.wa_language, "Give the template name and its language", 422)
     solution = solutions.check(db, space, "action", data.action)
     # A rule may keep an outcome that was removed later, so the owner can still pause or reword it.
     kept = ident and db.execute("SELECT 1 FROM rules WHERE space=? AND id=? AND outcome=?",
@@ -84,6 +94,8 @@ def queue(db, space, actor, call, ws, contact, agent, outcome, next_step, due):
             db.execute("INSERT INTO job_messages VALUES(?,?,?,?)",
                        (space, job, chosen["id"], render(chosen["template"], values)))
             audit(db, space, actor, "rule.applied", chosen["id"] + "/" + job)
+            if action == "whatsapp":  # the live sender fills the rule's Meta template from these
+                db.execute("INSERT INTO wa_values VALUES(?,?,?)", (space, job, json.dumps(values)))
 
 
 def rule_active(db, space, job):
@@ -118,6 +130,10 @@ def save(request: Request, space: str, data: Rule, ident: str = ""):
             require(count < 50, "A workspace can have up to 50 rules", 409)
             ident = uid()
             db.execute("INSERT INTO rules VALUES(?,?,?,?,?,?,?,?,1)", (space, ident, *values))
+        db.execute("DELETE FROM wa_templates WHERE space=? AND rule=?", (space, ident))
+        if data.wa_template:
+            db.execute("INSERT INTO wa_templates VALUES(?,?,?,?,?)",
+                       (space, ident, data.wa_template, data.wa_language, json.dumps(data.wa_params)))
         audit(db, space, user["id"], "rule.saved", ident)
         return {"id": ident}
 

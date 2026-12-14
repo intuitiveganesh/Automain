@@ -16,6 +16,7 @@ import connectors
 import inbox
 import live
 import solutions
+import whatsapp
 
 
 @asynccontextmanager
@@ -27,8 +28,8 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Your Brand", lifespan=lifespan, docs_url=None, redoc_url=None)
-# Signed server-to-server callbacks authenticate themselves instead of using the browser header check.
-SIGNED = {"/api/razorpay/webhook", "/api/control-plane/events"}
+# Signed server-to-server callbacks authenticate with their own signature instead of the browser header check.
+SIGNED = {"/api/razorpay/webhook", "/api/control-plane/events", whatsapp.WEBHOOK}
 
 
 @app.middleware("http")
@@ -77,5 +78,6 @@ app.include_router(solutions.router)
 app.include_router(inbox.router)
 app.include_router(automation.router)
 app.include_router(live.router)
+app.include_router(whatsapp.router)
 app.mount("/", StaticFiles(directory=core.ROOT / "static", html=True), name="web")
 

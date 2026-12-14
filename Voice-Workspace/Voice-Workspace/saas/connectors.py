@@ -53,6 +53,7 @@ def practice(request: Request, space: str, ident: str, data: Delivery):
     with tx() as db:
         member(db, request, space, True)
         job = record(db, "jobs", space, ident)
+        require(job["action"] != "whatsapp" or not whatsapp_live(space), "Live WhatsApp sends this job", 409)
         if job["status"] not in ("queued", "failed"):
             return {"status":job["status"]}
         if not permitted(db, space, job):
@@ -71,13 +72,32 @@ def config(prefix, space):
     return endpoint, secret
 
 
+def whatsapp_config():
+    """Live WhatsApp settings (Meta Cloud API), or None. Anything missing or unsafe keeps practice delivery."""
+    env = {k: os.getenv("VOICE_WA_"+k.upper(), "") for k in ("space", "token", "phone_id", "app_secret", "verify")}
+    api = os.getenv("VOICE_WA_API", "https://graph.facebook.com/v21.0").rstrip("/")
+    target = urlsplit(api)
+    if (os.getenv("VOICE_WHATSAPP") != "meta" or not all(env.values()) or not re.fullmatch(r"[0-9]{1,32}", env["phone_id"])
+            or len(env["app_secret"]) < 16 or len(env["verify"]) < 16 or target.scheme != "https"
+            or not target.hostname or target.username or target.query or target.fragment):
+        return None
+    return dict(env, api=api)
+
+
+def whatsapp_live(space):
+    cfg = whatsapp_config()
+    return bool(cfg and cfg["space"] == space)
+
+
 def run_job(space):
     """One due action per invocation. Receiver must deduplicate action_id across retries."""
     url, secret = config("VOICE_N8N", space)
     lease = uid()
     with tx() as db:
+        # With live WhatsApp on, its jobs go only to Meta (whatsapp.py), never to the staging receiver.
         pending = rows(db, """SELECT * FROM jobs WHERE space=? AND status IN ('queued','failed','sending')
-                              AND due<=? ORDER BY due,rowid LIMIT 1""", space, now())
+                              AND due<=? AND NOT (action='whatsapp' AND ?) ORDER BY due,rowid LIMIT 1""",
+                       space, now(), whatsapp_live(space))
         if not pending:
             return "idle"
         job = pending[0]
