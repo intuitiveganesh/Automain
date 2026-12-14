@@ -305,6 +305,13 @@ class Webhook(LiveBase):
         self.assertEqual((row["status"], row["attempts"], row["reason"]),
                          ("failed", 1, "WhatsApp could not deliver it (error 131026)"))
 
+    def test_stale_lead_edit_cannot_undo_an_inbound_stop(self):
+        version = next(l for l in self.state()["leads"] if l["id"] == self.lead_id)["version"]  # editor opened
+        self.hook(self.inbound("STOP", "wamid.stale", NUMBER[1:]))  # contact replies STOP meanwhile
+        stale = self.client.put(self.url + "/leads/" + self.lead_id, json=dict(self.lead, dnc=False, version=version))
+        self.assertEqual(stale.status_code, 409)  # "Lead changed. Refresh before editing."
+        self.assertEqual(next(l for l in self.state()["leads"] if l["id"] == self.lead_id)["dnc"], 1)
+
     def test_stop_words_set_do_not_contact(self):
         other_lead = self.post("/leads", dict(self.lead, reference="a-2", phone="+910000054321"))["id"]
         for number, word in ((NUMBER, "  STOP "), ("+910000054321", "Unsubscribe")):

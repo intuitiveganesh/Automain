@@ -172,6 +172,8 @@ def inbound(db, space, message):
         return
     for lead in rows(db, "SELECT lead FROM lead_phones WHERE space=? AND phone=?", space, "+" + sender):
         if db.execute("INSERT OR IGNORE INTO do_not_contact VALUES(?,?,NULL,?)", (space, lead["lead"], now())).rowcount:
+            # Bump the version so an editor opened before the STOP cannot save over it.
+            db.execute("UPDATE leads SET version=version+1,updated=? WHERE space=? AND id=?", (now(), space, lead["lead"]))
             audit(db, space, "whatsapp", "lead.do_not_contact", lead["lead"])
 
 
