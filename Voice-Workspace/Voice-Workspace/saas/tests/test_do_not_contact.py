@@ -1,4 +1,5 @@
 from tests.test_pilot import Base
+import core
 
 
 class DoNotContact(Base):
@@ -57,3 +58,51 @@ class DoNotContact(Base):
         self.assertEqual((draft()["whatsapp_opt_in"], draft()["dnc"]), (True, False))
         self.flag(True, 1)
         self.assertEqual((draft()["whatsapp_opt_in"], draft()["dnc"]), (False, True))
+
+
+class ContactStop(Base):
+    """A do-not-contact row with no actor came from the contact's own STOP reply."""
+    state, flag = DoNotContact.state, DoNotContact.flag
+
+    def setUp(self):
+        super().setUp()
+        self.lead = dict(name="Sample", reference="d-1", voice=True, whatsapp=True, evidence="Practice form")
+        self.lead_id = self.client.post(self.url + "/leads", json=self.lead).json()["id"]
+        with core.tx() as db:  # as whatsapp.inbound leaves it
+            db.execute("INSERT INTO do_not_contact VALUES(?,?,NULL,?)", (self.space, self.lead_id, core.now()))
+
+    def clear(self, client=None, **kw):
+        return (client or self.client).put(self.url + "/leads/" + self.lead_id,
+                                           json=dict(self.lead, dnc=False, version=1) | kw)
+
+    def consents(self):
+        with core.tx(False) as db:
+            return core.rows(db, "SELECT evidence,actor FROM consent WHERE lead=? ORDER BY rowid", self.lead_id)
+
+    def test_only_an_owner_with_evidence_clears_it(self):
+        self.assertEqual(self.state()["leads"][0]["dnc_by"], "contact")
+        staff, staff_id = self.staff()
+        self.assertEqual(self.clear(staff).status_code, 403)
+        self.assertEqual(self.clear(evidence="").status_code, 422)
+        self.assertEqual(self.state()["leads"][0]["dnc"], 1)
+        # Other edits by staff still work and leave the flag alone.
+        r = staff.put(self.url + "/leads/" + self.lead_id, json=dict(self.lead, note="Called back", version=1))
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.state()["leads"][0]["dnc"], 1)
+        r = self.clear(evidence="Asked to hear from us again, email 14 Dec", version=2)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.state()["leads"][0]["dnc"], 0)
+        owner = self.client.get("/api/me").json()["id"]
+        self.assertEqual(self.consents()[-1], {"evidence": "Asked to hear from us again, email 14 Dec", "actor": owner})
+        self.assertIn("lead.contact_allowed", [a["event"] for a in self.state()["audit"]])
+
+    def test_staff_set_rows_behave_as_before(self):
+        with core.tx() as db:
+            db.execute("DELETE FROM do_not_contact")
+        self.flag(True, 1)
+        self.assertEqual(self.state()["leads"][0]["dnc_by"], "staff")
+        staff, _ = self.staff()
+        r = staff.put(self.url + "/leads/" + self.lead_id, json=dict(self.lead, dnc=False, evidence="", version=2))
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.state()["leads"][0]["dnc"], 0)
+        self.assertIsNone(self.state()["leads"][0]["dnc_by"])

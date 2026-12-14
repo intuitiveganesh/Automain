@@ -329,6 +329,15 @@ class Webhook(LiveBase):
         self.assertEqual({a["actor"] for a in events}, {"whatsapp"})
         self.assertNotIn("0000012345", json.dumps(self.state()["audit"]))
 
+    def test_stop_replaces_a_flag_staff_set(self):
+        self.client.put(self.url + "/leads/" + self.lead_id, json=dict(self.lead, dnc=True, version=2))
+        self.assertEqual(self.state()["leads"][0]["dnc_by"], "staff")
+        self.hook(self.inbound("STOP", "wamid.over"))
+        self.assertEqual(self.state()["leads"][0]["dnc_by"], "contact")  # now only an owner can clear it
+        self.hook(self.inbound("STOP", "wamid.again"))
+        events = [a["event"] for a in self.state()["audit"] if a["actor"] == "whatsapp"]
+        self.assertEqual(events, ["lead.do_not_contact"])  # a second STOP changes nothing
+
     def test_stop_suppresses_queued_job_and_other_text_is_only_counted(self):
         job = self.queued()
         for ident, text in (("wamid.1", "Hello, please call me"), ("wamid.1", "Hello, please call me"),

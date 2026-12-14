@@ -92,7 +92,7 @@ Each agent holds up to 50 approved answers (question, answer, keywords) and esca
 
 ## Do not contact
 
-Staff can mark a lead "Do not contact" in the lead editor. It blocks the lead from new campaigns, excludes it from campaign batches already drafted, stops WhatsApp jobs from being queued, and suppresses WhatsApp jobs already queued. It does not change the recorded opt-ins or consent history, and inbound practice calls still work. Setting and clearing it is audited. An API update that omits `dnc` leaves the flag as it is.
+Staff can mark a lead "Do not contact" in the lead editor. It blocks the lead from new campaigns, excludes it from campaign batches already drafted, stops WhatsApp jobs from being queued, and suppresses WhatsApp jobs already queued. It does not change the recorded opt-ins or consent history, and inbound practice calls still work. Setting and clearing it is audited. An API update that omits `dnc` leaves the flag as it is. A flag the contact set themselves, by replying STOP on WhatsApp, also replaces one staff set; the lead editor shows "Set by the contact’s STOP reply" or "Set by staff". Only an owner can clear the contact's own STOP, and only with evidence of renewed consent, which is kept in the consent history (403 for staff, 422 without evidence). Staff can still edit the rest of the lead.
 
 ## Message rules
 

@@ -181,7 +181,9 @@ def inbound(db, space, message):
             and unicodedata.normalize("NFC", text).strip().casefold() in STOP):
         return
     for lead in rows(db, "SELECT lead FROM lead_phones WHERE space=? AND phone=?", space, "+" + sender):
-        if db.execute("INSERT OR IGNORE INTO do_not_contact VALUES(?,?,NULL,?)", (space, lead["lead"], now())).rowcount:
+        # The contact's own STOP replaces a flag staff set, so only an owner can clear it (business.lead).
+        if db.execute("""INSERT INTO do_not_contact VALUES(?,?,NULL,?) ON CONFLICT(space,lead) DO UPDATE
+                         SET actor=NULL,at=excluded.at WHERE actor IS NOT NULL""", (space, lead["lead"], now())).rowcount:
             # Bump the version so an editor opened before the STOP cannot save over it.
             db.execute("UPDATE leads SET version=version+1,updated=? WHERE space=? AND id=?", (now(), space, lead["lead"]))
             audit(db, space, "whatsapp", "lead.do_not_contact", lead["lead"])

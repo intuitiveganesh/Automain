@@ -181,6 +181,17 @@ try {
     assert(el('box').innerHTML.includes('Mark not called') && el('box').innerHTML.includes('voice:'+space+':'+batch.id));
     await click('callresolve:'+batch.id+':'+contact+':not_called');
     assert.deepEqual([by(app.state().campaigns,batch.id).excluded,app.state().live_review.length],[1,0]);
+    // The contact's own STOP reply: shown as such, and an owner clears it only with evidence.
+    await sql("INSERT INTO do_not_contact VALUES(?,?,NULL,strftime('%s'))",space,contact);
+    await click('go:3');
+    await click('refresh');
+    await click('lead:'+contact);
+    assert(el('box').innerHTML.includes('Set by the contact’s STOP reply') && el('box').innerHTML.includes('name="dnc"'));
+    const stopped={name:'<Sample>',reference:'sample',voice:'on',whatsapp:'on',note:''};
+    await send({...stopped,evidence:''});
+    assert.equal(el('toast').textContent,'Record the contact\'s renewed consent: source and date');
+    await send({...stopped,evidence:'Asked to hear from us again, 14 Dec'});
+    assert.equal(by(app.state().leads,contact).dnc,0);
     await click('go:6');
     await click('buy:Pack');
     await send();

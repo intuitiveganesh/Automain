@@ -104,7 +104,9 @@ def snapshot(request: Request, space: str):
             "balance": billing.funds(db, space),
             "live_calls": live.enabled(space),
             "leads": [dict(l, phone=masked(l["phone"])) for l in rows(db, """SELECT l.*,p.phone,
-                          EXISTS(SELECT 1 FROM do_not_contact d WHERE d.space=l.space AND d.lead=l.id) dnc
+                          EXISTS(SELECT 1 FROM do_not_contact d WHERE d.space=l.space AND d.lead=l.id) dnc,
+                          (SELECT CASE WHEN d.actor IS NULL THEN 'contact' ELSE 'staff' END FROM do_not_contact d
+                           WHERE d.space=l.space AND d.lead=l.id) dnc_by
                           FROM leads l LEFT JOIN lead_phones p ON p.space=l.space AND p.lead=l.id
                           WHERE l.space=? ORDER BY l.updated DESC,l.rowid DESC""", space)],
             "tasks": rows(db, "SELECT * FROM tasks WHERE space=? ORDER BY closed,due", space),
@@ -172,6 +174,12 @@ def lead(request: Request, space: str, data: Lead, ident: str = ""):
         changed = renumbered or any(previous.get(k) != getattr(data, k) for k in ("voice", "whatsapp", "reference"))
         if changed and (data.voice or data.whatsapp):
             require(data.evidence.strip(), "Record the opt-in source and date", 422)
+        # A STOP the contact sent themselves (no actor) is cleared only by an owner, with evidence of renewed consent.
+        stop = db.execute("SELECT actor FROM do_not_contact WHERE space=? AND lead=?", (space, ident)).fetchone()
+        renewed = data.dnc is False and stop is not None and stop["actor"] is None
+        if renewed:
+            require(user["role"] == "owner", "Only an owner can clear the contact's own STOP reply", 403)
+            require(data.evidence.strip(), "Record the contact's renewed consent: source and date", 422)
         values = (data.name, data.reference, data.voice, data.whatsapp, data.note, now())
         if ident:
             updated = db.execute("""UPDATE leads SET name=?,reference=?,voice=?,whatsapp=?,note=?,
@@ -182,7 +190,7 @@ def lead(request: Request, space: str, data: Lead, ident: str = ""):
             ident = uid()
             db.execute("""INSERT INTO leads(name,reference,voice,whatsapp,note,updated,space,id,version)
                           VALUES(?,?,?,?,?,?,?,?,1)""", (*values, space, ident))
-        if changed:
+        if changed or renewed:
             db.execute("INSERT INTO consent VALUES(?,?,?,?,?,?,?)",
                        (space, ident, data.voice, data.whatsapp, data.evidence, user["id"], now()))
         if data.phone is not None:
