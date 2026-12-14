@@ -4,22 +4,23 @@ The app (`saas/connectors.py`, `run_job`) posts one signed `call.completed` even
 
 ```
 App ──signed POST──> Voice: post-call entry ──> Google Sheets row        (sheets, and every practice payload)
-                     (verify, dedupe, route)  ─> HubSpot contact and note (crm)
+                     (verify, claim, route)   ─> HubSpot contact and note (crm)
                                               ─> Google Calendar booking  (calendar, Booked only)
                                               ─> staff email              (email)
 ```
 
-No vendor account was used to build them. Credentials are placeholders (`REPLACE_ME`). Everything below marked **unverified** has not run against a real Google, HubSpot or mail account.
+The receiver needs a **Postgres database** for its delivery claims (table in `schema.sql`). Most production n8n installs already run on Postgres; the table can live there or in a separate database. No vendor account was used to build the workflows. Credentials are placeholders (`REPLACE_ME`). Everything below marked **unverified** has not run against a real Google, HubSpot or mail account.
 
 ## Files
 
 | File | What it does |
 | --- | --- |
-| `workflows/entry.json` | **Voice: post-call entry**. Webhook `POST /webhook/voice-post-call` (Raw Body on, answers from a Respond node) → *Verify signature* (Code) → *Route* (Switch) → one sub-workflow → *Mark accepted* (Code) → `{"accepted":"<action_id>"}` |
+| `workflows/entry.json` | **Voice: post-call entry**. Webhook `POST /webhook/voice-post-call` (Raw Body on, answers from a Respond node) → *Verify signature* (Code) → *Claim action* (Postgres) → *Route* (Switch) → one sub-workflow → *Mark done* (Postgres) → `{"accepted":"<action_id>"}` |
 | `workflows/sheets.json` | **Voice: Google Sheets row**. Appends one row. Tab `Calls` for live payloads, tab `Practice` for anything else |
 | `workflows/crm.json` | **Voice: HubSpot contact and note**. Upserts the contact by `voice_reference`, then adds a note with the outcome and next step |
 | `workflows/calendar.json` | **Voice: Google Calendar booking**. A 30-minute event at `next_due`, only when the outcome is `Booked` and a due time exists; any other outcome is accepted with no event |
 | `workflows/email.json` | **Voice: staff email**. One plain-text email to `VOICE_STAFF_EMAIL`. Never to the lead: the payload carries no lead address |
+| `schema.sql` | The `voice_deliveries` claim table (run once) |
 | `test/fixture.py` | Builds a fictional workspace and gets signed requests from the real `run_job` (`capture`), or runs them through a local n8n container (`e2e`) |
 | `test/harness.mjs` | Runs the Code-node JavaScript, read straight from `entry.json`, against those requests |
 
@@ -35,20 +36,46 @@ No vendor account was used to build them. Credentials are placeholders (`REPLACE
 | the body is not JSON, `event` is not `call.completed` or `version` is not `2` | 400 |
 | `workspace_id` is not `VOICE_N8N_SPACE` | 403 |
 | `Idempotency-Key` differs from `action_id` | 400 |
+| not practice and the action is not `sheets`, `crm`, `calendar` or `email` (today `whatsapp`) | 422 |
 
-Then *Route* sends, first match wins: rejected → error answer; already accepted → *Mark accepted* (no write); `practice` true → Sheets (Practice tab) whatever the action; `sheets`, `crm`, `calendar`, `email` → that sub-workflow; anything else (today `whatsapp`) → 422.
+Then *Claim action* takes the action id in Postgres (below), and *Route* sends, first match wins: already done → `{"accepted": action_id}` with no write; claimed by another execution that is still writing → 409; `practice` true → Sheets (Practice tab) whatever the action; `sheets`, `crm`, `calendar`, `email` → that sub-workflow.
 
-A sub-workflow that fails (vendor error, timeout, missing setting) goes to *Respond failed* (502), so the app marks the job failed and retries at 1, 5, 20 and 60 minutes. `{"accepted": action_id}` is sent only after the write succeeded.
+After the write succeeds, *Mark done* records it and the answer is `{"accepted": action_id}`. A sub-workflow that fails (vendor error, timeout, missing setting) goes to *Release claim* and *Respond failed* (502), so the app marks the job failed and retries at 1, 5, 20 and 60 minutes.
 
-### Replay protection: n8n workflow static data
+### Replay protection: a Postgres claim per action id
 
-Accepted action ids are kept in the entry workflow's static data (`$getWorkflowStaticData('global').accepted`, id → time), added by *Mark accepted* only after the write succeeded, and pruned after 7 days (app retries end after about 90 minutes). A request whose `action_id` is already there gets the same `{"accepted": ...}` answer and writes nothing, as the app's contract asks. This covers both a captured request replayed inside the 300 s window and an app retry after a lost answer.
+`schema.sql`:
 
-Limits of static data (why a Postgres table is the production choice, see the later list):
-- It is saved when an execution ends, and only for production (active workflow) executions, not editor test runs.
-- Two copies of the same request arriving at the same moment can both pass, because neither execution sees the other's mark yet. The app sends one job at a time with a 90 s lease, so this needs an attacker with a captured request.
-- If n8n stops between the destination write and the end of the execution, the retry writes again (one duplicate row, note, event or email).
-- Re-importing or deleting the entry workflow forgets the ids. In queue mode with several workers the same race applies.
+```sql
+CREATE TABLE IF NOT EXISTS voice_deliveries (
+  action_id  text PRIMARY KEY,           -- the app's job id: the unique key lets only one execution claim it
+  claimed_at timestamptz,                -- set while a write is in flight; NULL after a failed write
+  done_at    timestamptz,                -- set once the destination write succeeded; never cleared
+  attempts   integer NOT NULL DEFAULT 1  -- how many times it was claimed
+);
+```
+
+*Claim action* is one statement: `INSERT ... ON CONFLICT (action_id) DO UPDATE ... WHERE done_at IS NULL AND (claimed_at IS NULL OR claimed_at < now() - 300 s)`, then answers `claimed`, `done` or `busy`. The primary key makes Postgres serialise two executions for the same id: exactly one gets `claimed`. Only that one writes.
+
+| Claim | Meaning | Answer | Stored row |
+| --- | --- | --- | --- |
+| `claimed` | new id, a released claim, or a claim older than 300 s that never finished | write, then *Mark done* (`done_at = now()`), 200 | changed |
+| `done` | already delivered: a replay or an app retry after a lost answer | 200 `{"accepted": id}`, no write | unchanged |
+| `busy` | another execution is writing it now | 409, no write; the app retries later | unchanged |
+
+Action ids are table keys, not JavaScript object keys, so ids like `__proto__` or `constructor` are ordinary values. Rows hold ids and times only. Keep them at least as long as the app retries (about 90 minutes); pruning old done rows (for example after 30 days) is safe.
+
+Earlier versions kept ids in n8n workflow static data. Each execution saves its whole copy when it ends, so two overlapping deliveries for different ids could erase each other's mark and a retry wrote again. That happened with normal traffic, reproduced in a container (below), and is why static data is no longer used.
+
+### Time limits
+
+The app gives up on a request after 6 s and retries after 1 minute. The two HubSpot calls have a 2.5 s timeout each, so the CRM path usually answers inside 6 s. The Google Sheets, Google Calendar and Send Email nodes have no timeout setting, so a slow vendor can take longer. That is now safe: the slow write still finishes and is marked done, and the app's retry gets `done` (or `busy` while it is still writing), with no second write. Every workflow also has a 120 s execution timeout.
+
+### What can still write twice
+
+- A write that succeeded at the vendor but reported failure (for example a HubSpot timeout after HubSpot saved the note): the claim is released and the retry writes again.
+- n8n stops, or *Mark done* fails, after the vendor write: the claim stays open, the next retries get 409, and after 300 s a retry claims it and writes again.
+- A write that hangs for more than 300 s: a retry may claim it while the first is still running. The HubSpot timeouts rule this out for the CRM; for Google and SMTP it depends on their own client timeouts.
 
 ## Set up
 
@@ -64,6 +91,8 @@ Limits of static data (why a Postgres table is the production choice, see the la
 | `VOICE_CALENDAR_ID` | the Google calendar id (a staff calendar, for example `primary` of a shared staff account) |
 | `VOICE_STAFF_EMAIL` | the staff address that gets the email |
 | `VOICE_EMAIL_FROM` | the sender address your SMTP account may use |
+
+Also create the claim table: `psql "$DATABASE_URL" -f schema.sql` (any Postgres 12 or later; tested on 16).
 
 Recommended, because n8n keeps each execution's input, which here includes names and, for the CRM, phone numbers: `EXECUTIONS_DATA_PRUNE=true` with a short `EXECUTIONS_DATA_MAX_AGE` (hours), or `EXECUTIONS_DATA_SAVE_ON_SUCCESS=none`.
 
@@ -84,6 +113,7 @@ Open each node marked with a missing credential and pick the new one:
 
 | Node | Credential type | Notes |
 | --- | --- | --- |
+| Entry → *Claim action*, *Mark done*, *Release claim* | Postgres | The database holding `voice_deliveries`. The user needs `SELECT`, `INSERT` and `UPDATE` on it |
 | Sheets → *Append row* | Google Sheets OAuth2 API | The spreadsheet needs tabs `Calls` and `Practice`, each with this header row: `call_at, workspace_name, lead_reference, lead_name, language, outcome, next_step, next_due, agent_name, call_seconds, action, message, action_id, call_id` |
 | HubSpot → *Upsert contact*, *Add note* | HubSpot App Token (private app) | Scopes `crm.objects.contacts.read` and `crm.objects.contacts.write` (check notes access in your HubSpot tier). Create the contact property `voice_reference` (single-line text) with **unique values** on: the upsert matches on it |
 | Calendar → *Create event* | Google Calendar OAuth2 API | |
@@ -121,15 +151,24 @@ Practice payloads (`practice: true`) only reach the `Practice` tab, never HubSpo
 From `saas/`, with the app's venv:
 
 ```bash
-node ../n8n/test/harness.mjs                       # Code-node JavaScript against real run_job requests
-.venv/bin/python ../n8n/test/fixture.py e2e        # needs Docker; pulls n8nio/n8n:1.123.108, uses port 5679
+node ../n8n/test/harness.mjs                       # needs Docker: runs a throwaway postgres:16 container
+.venv/bin/python ../n8n/test/fixture.py e2e        # needs Docker: n8nio/n8n:1.123.108 on port 5679 plus postgres:16
 N8N_RUNNERS_ENABLED=true .venv/bin/python ../n8n/test/fixture.py e2e   # same, with n8n task runners
 ```
 
-`fixture.py` builds a fictional workspace (two leads, `+910000012345` for one; a live Booked call, a practice Callback call and a live Callback call; actions calendar, crm, email, sheets and whatsapp) and lets the real `run_job` sign 14 requests. *Live* is simulated by adding a `live_calls` row, which is all `run_job` reads for `practice`. `calendar` and `email` are switched on directly in the database because they are not catalog actions.
+`fixture.py` builds a fictional workspace (two leads, `+910000012345` for one; a live Booked call, a practice Callback call and a live Callback call; actions calendar, crm, email, sheets and whatsapp) and lets the real `run_job` sign 14 requests. *Live* is simulated by adding a `live_calls` row, which is all `run_job` reads for `practice`. `calendar` and `email` are switched on directly in the database because they are not catalog actions. Both proofs remove their containers (and network) when they finish; Postgres gets no published port.
 
-- **Harness**: 11 checks pass. Valid requests verify and are acknowledged with their id; practice payloads route to the practice sheet only; the phone appears only on `crm` for the opted-in lead; a byte-for-byte replay and an app-style retry are duplicates; tampered body, forged signature, wrong secret, missing header, 301 s old or ahead, other workspace, mismatched `Idempotency-Key` and missing secret are refused; 299 s old is accepted; a failed write is not remembered; old ids are pruned. Removing the time check or the signature check makes it fail.
-- **Container** (n8n 1.123.108, default mode and task-runner mode, 9 checks each): the five workflows imported with the CLI and the entry activated; the Google Sheets, HTTP (HubSpot), Google Calendar and Send Email nodes replaced by Code stubs with the same names that record what reached them. 12 of 14 jobs delivered and acknowledged with their own id, both `whatsapp` jobs answered 422; a replay got the same acknowledgement with no second write; tampered and stale requests got 401; the 4 practice payloads reached only the Sheets node; a calendar event only for Booked; the phone only at the HubSpot nodes; the HubSpot upsert body uses `voice_reference`; with every stub failing the app got 502 and its retry was delivered. The real (unstubbed) workflows also import cleanly into the same n8n version.
+- **Harness**: 14 checks pass. It runs the *Verify signature* code and the *Claim action*, *Mark done* and *Release claim* SQL, taken from `entry.json`, against real Postgres. Valid requests are claimed, routed, written once and acknowledged; practice payloads go to the practice sheet only; the phone appears only on `crm` for the opted-in lead. A byte-for-byte replay and an app-style retry are answered 200 with no write and no change to the stored row. Tampered body, forged signature, wrong secret, missing header, 301 s old or ahead, other workspace, mismatched `Idempotency-Key`, missing secret and `whatsapp` are refused; 299 s old is accepted. A failed write releases its claim and the retry writes once. An in-flight claim answers 409 at 299 s and is taken again at 301 s. 20 simultaneous claims of one id give exactly one `claimed`. The reviewer's race order (A, B, A done, B done) leaves both retries as `done`. `__proto__`, `constructor` and `toString` behave like any other id. Removing the time check, the signature check or the claim's in-flight condition makes it fail.
+- **Container** (n8n 1.123.108 with postgres:16, default mode and task-runner mode, 12 checks each): the five workflows and a Postgres credential imported with the CLI and the entry activated. The Google Sheets, HTTP (HubSpot), Google Calendar and Send Email nodes are replaced by Code stubs with the same names, which record what reached them and can be made slow or failing. Results:
+  - 12 of 14 jobs delivered and acknowledged with their own id; both `whatsapp` jobs answered 422.
+  - A replay got the same answer with no second write. Tampered and stale requests got 401.
+  - The 4 practice payloads reached only the Sheets node. A calendar event was created only for Booked. The phone reached only the HubSpot nodes, and the upsert body uses `voice_reference`.
+  - Overlapping A (3 s write) and B (6 s write, starting 1 s later and finishing last): both got 200, both retries got 200, one write each.
+  - The same id sent twice at once got one 200 and one 409, then 200 on retry, with one write.
+  - Writes slower than the app's 6 s timeout (7 s): the app saw failures, and its retries were delivered with no second write.
+  - With every stub failing, the app got 502 and its retry was delivered.
+  - The real (unstubbed) workflows also import cleanly into the same n8n version.
+- **The reviewer's race script**, run against both versions in n8n 1.123.108: with static data, A was written twice (`{A: 2, B: 1}`). With the Postgres claim, `{A: 1, B: 1}`; A's retry was answered in 82 ms with no write, and both rows show 1 attempt and done.
 
 ## Unverified
 
@@ -137,10 +176,11 @@ N8N_RUNNERS_ENABLED=true .venv/bin/python ../n8n/test/fixture.py e2e   # same, w
 - n8n versions other than 1.123.108, and editor (UI) import.
 - TLS in front of n8n: the container run posted over plain HTTP on loopback with the app's exact bytes and headers.
 - HubSpot behaviour when the same contact is upserted twice at the same time, and HubSpot scopes for notes.
-- Static-data replay protection under concurrent or queue-mode load (see its limits above).
+- The claim under n8n queue mode with several workers. It relies only on Postgres, so it should hold, but it was run on a single n8n process.
+- n8n Data Tables as the claim store: not evaluated; Postgres was used instead.
 
 ## Later
 
-- Replace static data with a Postgres (or Sheet) table: insert `action_id` with a unique key before the write, mark it done after, so concurrent duplicates and crashes mid-write are handled.
+- A scheduled job that prunes done rows in `voice_deliveries` older than 30 days.
 - A Google Calendar update or cancel when a booking's task is moved or closed in the app (today only creation).
 - Split `lead_name` into HubSpot first and last name if the CRM team wants it.

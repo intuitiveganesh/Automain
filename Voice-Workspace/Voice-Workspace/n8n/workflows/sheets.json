@@ -212,7 +212,8 @@
   },
   "settings": {
     "executionOrder": "v1",
-    "saveManualExecutions": false
+    "saveManualExecutions": false,
+    "executionTimeout": 120
   },
   "pinData": {},
   "tags": [],
