@@ -1,0 +1,122 @@
+// Exercise the actual UI handlers over loopback. Minimal DOM substitutes, not a rendering test.
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdtemp, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as wait} from 'node:timers/promises';
+
+const root=await mkdtemp(join(tmpdir(),'pilot-'));
+const password=randomBytes(22).toString('hex');
+const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.startsWith('VOICE_')));
+env.VOICE_DB=join(root,'test.db');
+env.VOICE_SETUP_CODE=randomBytes(24).toString('hex');
+const server=spawn(env.PYTHON||'python',['-m','uvicorn','app:app','--port','0','--no-access-log'],{env});
+try {
+    const origin=await new Promise((resolve,reject)=>{
+        const timeout=setTimeout(()=>reject(Error('Server timed out')),10000);
+        server.once('error',reject);
+        server.stderr.on('data',buf=>{
+            const match=buf.toString().match(/http:\/\/127\.0\.0\.1:\d+/);
+            if(match){clearTimeout(timeout);resolve(match[0])}
+        });
+    });
+    const http=globalThis.fetch;
+    const source=await (await http(origin+'/app.js')).text();
+    let cookie='',form,listener;
+    const elements={};
+    const fetch=async(path,init)=>{
+        assert(path.startsWith('/api/'));
+        const reply=await http(origin+path,{...init,headers:{...init.headers,origin,cookie}});
+        if(reply.headers.has('set-cookie'))cookie=reply.headers.get('set-cookie').split(';')[0];
+        return reply;
+    };
+    const formNode=()=>form={};
+    const el=id=>elements[id]??={focus(){},querySelector:q=>q==='form'?formNode():el(q)};
+    const document={getElementById:el,querySelector:formNode,
+        addEventListener:(k,v)=>{if(k==='click')listener=v}};
+    const formData=class extends URLSearchParams{constructor(f){super(f.payload)}};
+    // The source is the local application's own module from this test's isolated process.
+    const app=new Function('document','fetch','FormData','location','setTimeout',
+        '"use strict";\n'+source+'\nreturn {state:()=>t, busy:()=>busy, handlers};')
+        (document,fetch,formData,{search:''},()=>0);
+    async function settle(){
+        for(let i=0;i<500&&app.busy();i++)await wait(10);
+        assert(!app.busy());
+        for(const id of ['workspace','box']){
+            for(const [,action] of el(id).innerHTML.matchAll(/data-action="([^":]+).*?"/g)){
+                assert(Object.hasOwn(app.handlers,action),'Unknown action '+action);
+            }
+        }
+    }
+    async function click(action){
+        assert((el('workspace').innerHTML+el('box').innerHTML).includes('data-action="'+action+'"'),action);
+        listener({target:{closest:()=>({dataset:{action}})}});
+        await settle();
+    }
+    async function send(payload={}){
+        form.payload=payload;
+        form.onsubmit({preventDefault(){}});
+        await settle();
+    }
+    await settle();
+    await click('signup');
+    await send({email:'owner@example.test',name:'Sample',password,code:env.VOICE_SETUP_CODE});
+    await click('newSpace');
+    await send({name:'Pilot',plan:'1'});
+    assert.equal(app.state().balance.remaining,15000);
+    await click('go:1');
+    await click('agent:'+app.state().agents[0].id);
+    await send({name:'Agent',greeting:'Hello',answer:'Nine to five',provider:'0',model:'0',active:'on'});
+    await click('go:3');
+    await click('lead');
+    await send({name:'<Sample>',reference:'sample',voice:'on',whatsapp:'on',evidence:'Test form',note:''});
+    assert(el('workspace').innerHTML.includes('&lt;Sample&gt;'));
+    await click('go:2');
+    await click('test');
+    await send({agent:'0',lead:'0',outcome:'0',language:'1'});
+    assert(el('box').innerHTML.includes('Marathi'));
+    await click('task:'+app.state().tasks[0].id);
+    await send({note:'Done',due:'2028-02-01T11:30',owner:'0',closed:'on'});
+    assert.equal(app.state().tasks[0].closed,1);
+    await click('go:4');
+    await click('campaign');
+    await send({agent:'0',language:'1',name:'Batch',audience:'0'});
+    await click('batch:'+app.state().campaigns[0].id+':run');
+    await send();
+    assert.equal(app.state().campaigns[0].done,1);
+    await click('go:5');
+    const job=app.state().jobs[0].id;
+    for(const action of ['fail','ok']){await click('job:'+job);await click('deliver:'+job+':'+action)}
+    assert.equal(app.state().jobs[0].status,'delivered');
+    await click('go:6');
+    await click('buy:Pack');
+    await send();
+    await click('pay:'+app.state().orders[0].id+':ok');
+    assert.equal(app.state().balance.remaining,17818);
+    await click('go:6');
+    await click('go:7');
+    await click('admin');
+    await click('hold:'+app.state().workspace.id+':pause');
+    await send({reason:'Practice suspension'});
+    assert(app.state().workspace.held);
+    await click('hold:'+app.state().workspace.id+':restore');
+    await send({reason:'Practice resumed'});
+    assert(!app.state().workspace.held);
+    await click('close');
+    await click('invite');
+    await send({email:'staff@example.test'});
+    assert(el('box').innerHTML.includes('Invitation ready'));
+    await click('close');
+    await click('spaces');
+    await click('logout');
+    await send({email:'owner@example.test',password});
+    assert.equal(app.state().balance.remaining,17818);
+    console.log('All eight views, forms, campaign, task, job retry, payment and session persistence passed');
+}finally{
+    if(server.exitCode===null&&server.pid){const finished=once(server,'exit'); server.kill(); await finished}
+    await rm(root,{recursive:true,force:true});
+}
+

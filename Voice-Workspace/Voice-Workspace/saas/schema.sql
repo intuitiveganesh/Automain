@@ -1,0 +1,74 @@
+PRAGMA journal_mode=WAL;
+BEGIN;
+CREATE TABLE IF NOT EXISTS users(
+ id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, password TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions(
+ digest TEXT PRIMARY KEY, user TEXT REFERENCES users, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS attempts(
+ bucket TEXT PRIMARY KEY, tries INTEGER NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS spaces(
+ id TEXT PRIMARY KEY, name TEXT NOT NULL, paused INTEGER NOT NULL DEFAULT 0,
+ actions TEXT DEFAULT '["sheets","whatsapp"]', created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS operators(user TEXT PRIMARY KEY REFERENCES users);
+CREATE TABLE IF NOT EXISTS holds(
+ space TEXT PRIMARY KEY REFERENCES spaces, actor TEXT REFERENCES operators(user), reason TEXT NOT NULL, at INTEGER);
+CREATE TABLE IF NOT EXISTS team(
+ space TEXT REFERENCES spaces, user TEXT REFERENCES users, role TEXT CHECK(role IN ('owner','staff')),
+ PRIMARY KEY(space,user));
+CREATE TABLE IF NOT EXISTS invitations(
+ digest TEXT PRIMARY KEY, space TEXT REFERENCES spaces, email TEXT NOT NULL, expires INTEGER NOT NULL,
+ UNIQUE(space,email));
+CREATE TABLE IF NOT EXISTS agents(
+ space TEXT REFERENCES spaces, id TEXT, version INTEGER NOT NULL, config TEXT NOT NULL,
+ PRIMARY KEY(space,id));
+CREATE TABLE IF NOT EXISTS leads(
+ space TEXT REFERENCES spaces, id TEXT, name TEXT NOT NULL, reference TEXT NOT NULL,
+ voice INTEGER NOT NULL, whatsapp INTEGER NOT NULL, note TEXT NOT NULL,
+ version INTEGER NOT NULL, updated INTEGER NOT NULL,
+ PRIMARY KEY(space,id), UNIQUE(space,reference));
+CREATE TABLE IF NOT EXISTS consent(
+ space TEXT, lead TEXT, voice INTEGER, whatsapp INTEGER, evidence TEXT NOT NULL,
+ actor TEXT REFERENCES users, at INTEGER, FOREIGN KEY(space,lead) REFERENCES leads(space,id));
+CREATE TABLE IF NOT EXISTS campaigns(
+ space TEXT REFERENCES spaces, id TEXT, name TEXT, agent TEXT, language TEXT,
+ status TEXT, created INTEGER, PRIMARY KEY(space,id), FOREIGN KEY(space,agent) REFERENCES agents(space,id));
+CREATE TABLE IF NOT EXISTS audience(
+ space TEXT, campaign TEXT, lead TEXT, state TEXT DEFAULT 'queued', PRIMARY KEY(space,campaign,lead),
+ FOREIGN KEY(space,campaign) REFERENCES campaigns(space,id), FOREIGN KEY(space,lead) REFERENCES leads(space,id));
+CREATE TABLE IF NOT EXISTS calls(
+ space TEXT, id TEXT, lead TEXT, agent TEXT, revision INTEGER, snapshot TEXT, campaign TEXT,
+ language TEXT, outcome TEXT, transcript TEXT, seconds INTEGER CHECK(seconds>0), created INTEGER,
+ PRIMARY KEY(space,id), UNIQUE(space,campaign,lead),
+ FOREIGN KEY(space,lead) REFERENCES leads(space,id), FOREIGN KEY(space,agent) REFERENCES agents(space,id),
+ FOREIGN KEY(space,campaign) REFERENCES campaigns(space,id));
+CREATE TABLE IF NOT EXISTS simulation_links(
+ space TEXT, call_id TEXT, tenant TEXT NOT NULL, remote TEXT UNIQUE, state TEXT NOT NULL,
+ checked INTEGER NOT NULL, PRIMARY KEY(space,call_id),
+ FOREIGN KEY(space,call_id) REFERENCES calls(space,id));
+CREATE TABLE IF NOT EXISTS tasks(
+ space TEXT, id TEXT, call TEXT, owner TEXT, note TEXT, due INTEGER, closed INTEGER DEFAULT 0,
+ version INTEGER DEFAULT 1, PRIMARY KEY(space,id), UNIQUE(space,call),
+ FOREIGN KEY(space,call) REFERENCES calls(space,id), FOREIGN KEY(space,owner) REFERENCES team(space,user));
+CREATE TABLE IF NOT EXISTS jobs(
+ space TEXT, id TEXT, call TEXT, action TEXT, status TEXT DEFAULT 'queued', attempts INTEGER DEFAULT 0,
+ due INTEGER, lease TEXT, PRIMARY KEY(space,id), UNIQUE(space,call,action),
+ FOREIGN KEY(space,call) REFERENCES calls(space,id));
+CREATE TABLE IF NOT EXISTS orders(
+ space TEXT REFERENCES spaces, id TEXT PRIMARY KEY, item TEXT, paise INTEGER, seconds INTEGER, days INTEGER,
+ gateway TEXT, external TEXT UNIQUE, payment TEXT UNIQUE, status TEXT, created INTEGER, paid_at INTEGER);
+CREATE TABLE IF NOT EXISTS grants(
+ space TEXT REFERENCES spaces, source TEXT, item TEXT, remaining INTEGER CHECK(remaining>=0), expires INTEGER,
+ PRIMARY KEY(space,source));
+CREATE TABLE IF NOT EXISTS ledger(
+ space TEXT REFERENCES spaces, event TEXT, delta INTEGER, at INTEGER, PRIMARY KEY(space,event));
+CREATE TABLE IF NOT EXISTS requests(
+ space TEXT REFERENCES spaces, user TEXT REFERENCES users, operation TEXT, key TEXT, fingerprint TEXT, result TEXT,
+ PRIMARY KEY(space,user,operation,key));
+CREATE TABLE IF NOT EXISTS audit(
+ space TEXT REFERENCES spaces, actor TEXT, event TEXT, target TEXT, at INTEGER);
+CREATE INDEX IF NOT EXISTS history ON calls(space,created DESC);
+CREATE INDEX IF NOT EXISTS due_jobs ON jobs(status,due);
+CREATE INDEX IF NOT EXISTS pending ON tasks(space,closed,due);
+CREATE INDEX IF NOT EXISTS financials ON orders(space,created);
+PRAGMA user_version=1;
+COMMIT;

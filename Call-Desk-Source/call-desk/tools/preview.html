@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__BRAND__ • __DEVICE__ mockup</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; background:#e6eeed; color:#173934; font:16px/1.5 system-ui,sans-serif }
+  header, .tools, .views, .device { display:flex; align-items:center; gap:12px }
+  header { justify-content:space-between; flex-wrap:wrap; background:#fff; border-bottom:1px solid #cbdad7; padding:14px max(18px,3vw) }
+  h1 { font-size:18px; font-weight:680; letter-spacing:-.4px; margin:0 }
+  .device { gap:18px }
+  .device span { padding-left:18px; border-left:1px solid #cbdbd9; font-size:14px; color:#476461 }
+  .tools { flex-wrap:wrap }
+  label { font-size:14px; font-weight:600 }
+  select,button { background:white; border:1px solid #b8ccc9; padding:9px 12px; color:#173934; border-radius:9px; font:600 14px system-ui; cursor:pointer }
+  select { appearance:none; padding-right:30px; background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' width='16' height='16'%3E%3Cpath d='M4 6l4 4 4-4' stroke='%23466262' fill='none' stroke-width='1.8'/%3E%3C/svg%3E") no-repeat right 10px center }
+  .views { justify-content:center; align-items:flex-start; gap:26px; margin:24px auto 10px }
+  figure { margin:0; flex-shrink:0; }
+  figcaption { text-align:center; margin-bottom:12px; font-size:14px; font-weight:640; color:#2a534c }
+  .viewport { position:relative; margin:auto; box-shadow:0 12px 28px #183a3321; overflow:hidden; border-radius:15px; background:white; outline:1px solid #cadaD7 }
+  iframe { display:block; border:0; transform-origin:top left }
+  .mobile .viewport { border-radius:32px; box-shadow:0 15px 40px #153f3525; outline:6px solid #153530 }
+  .mobile figcaption { margin-bottom:20px; }
+  footer { font-size:14px; color:#48665f; text-align:center; margin:20px 15px }
+  @media(max-width:640px) {
+    header { gap:10px; padding:12px }
+    .device span { font-size:13px }
+    .tools { gap:8px }
+    .views { margin-top:15px }
+    h1 { font-size:16px }
+    .mobile .viewport { border-radius:19px; outline-width:3px }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="device"><h1>AI call desk</h1><span id="dims">__DEVICE__</span></div>
+  <div class="tools">
+    <label for="scene">View</label>
+    <select id="scene">
+      <option value="inbox">Call inbox</option>
+      <option value="detail">Call details</option>
+      <option value="draft">WhatsApp draft</option>
+      <option value="priority">Priority calls</option>
+      <option value="task">Assign follow-up</option>
+      <option value="test">Test call</option>
+      <option value="agents">AI agents</option>
+      <option value="costs">Plan calculator</option>
+      <option value="setup">Business setup</option>
+    </select>
+    <button type="button" id="reset">Restart view</button>
+  </div>
+</header>
+<main class="views"></main>
+<footer>Interactive demo · Each preview uses its own sample data. Switching views resets edits.</footer>
+<script>
+const appSource = __APP__;
+const mobile = "__DEVICE__" === "Mobile";
+const scene = document.getElementById("scene");
+const views = document.querySelector(".views");
+const width = mobile ? 390 : 1366, height = mobile ? 844 : 992;
+if (mobile) {
+  views.classList.add("mobile");
+  scene.add(new Option("Three screens", "gallery"), 0);
+  if (innerWidth >= 1000) scene.value = "gallery";
+}
+document.getElementById("dims").textContent += " · " + width + " × " + height;
+function fit() {
+  const count = views.children.length;
+  const stacked = innerWidth < 1000 && count > 1;
+  views.style.flexDirection = stacked ? "column" : "row";
+  views.style.alignItems = stacked ? "center" : "flex-start";
+  const columns = stacked ? 1 : count;
+  const available = innerWidth - (innerWidth <= 640 ? 18 : 56) - (columns - 1) * 26;
+  const scale = Math.min(1, available / (columns * width));
+  for (const frame of views.querySelectorAll("iframe")) {
+    frame.style.transform = "scale(" + scale + ")";
+    frame.parentElement.style.width = width * scale + "px";
+    frame.parentElement.style.height = height * scale + "px";
+  }
+}
+function load() {
+  views.replaceChildren();
+  const screens = scene.value === "gallery" ? ["inbox", "detail", "draft"] : [scene.value];
+  for (const screen of screens) {
+    const caption = Array.from(scene.options).find(item => item.value === screen).text;
+    const figure = document.createElement("figure");
+    if (screens.length > 1) {
+      const label = document.createElement("figcaption");
+      label.textContent = caption;
+      figure.append(label);
+    }
+    const box = document.createElement("div");
+    box.className = "viewport";
+    const frame = document.createElement("iframe");
+    frame.width = width;
+    frame.height = height;
+    frame.title = caption;
+    frame.srcdoc = appSource.replace('data-preview="true"', 'data-preview="' + screen + '"');
+    box.append(frame);
+    figure.append(box);
+    views.append(figure);
+  }
+  fit();
+}
+scene.onchange = load;
+document.getElementById("reset").onclick = load;
+window.addEventListener("resize", fit);
+load();
+</script>
+</body>
+</html>

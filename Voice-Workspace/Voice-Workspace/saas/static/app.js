@@ -1,0 +1,397 @@
+
+// Markup helpers. Only generated IDs and fixed action names are used for data-action.
+const $=s=>document.getElementById(s), esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;"),
+paths=['M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z','M4 10v4m4-9v14m4-17v20m4-15v10m4-8v6','M7 3H4q-2 0-1 5 3 10 13 13 5 1 5-1v-4l-5-2-2 2q-5-2-6-6l2-2z','M15 21v-2a6 4 0 0 0-12 0v2 M13 7a4 4 0 1 0-8 0 4 4 0 0 0 8 0M17 4q6 3 0 7m1 4q4 1 3 6','M3 9l6-1 11-5v16L9 14l-6-1zM7 14l2 7h4l-2-6M9 8v6','M3 4h7v6H3z M14 14h7v6h-7z M10 7h5q3 0 3 3v4M6 10v5q0 2 3 2h5','M2 5h20v14H2zM2 10h20M6 15h4','M4 7h5m4 0h7M4 17h9m4 0h3M9 4v6h4V4zM13 14v6h4v-6z','M3 21h18M5 21V3h10v18m0-13h5v13M9 7h2M9 11h2m-2 4h2','M9 6l6 6-6 6','M6 9l6 6 6-6','M12 5v14M5 12h14','M6 6l12 12M6 18 18 6','M9 3h6q2 0 2 2v14q0 2-2 2H9q-2 0-2-2V5q0-2 2-2M11 18h2','M5 16h14l-1-3V9a6 6 0 0 0-12 0v4zM10 20h4','M12 2a10 10 0 1 1-.1 0M12 7v5l4 2','M5 12l5 5 9-10','M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 15h3','M4 5h16v12H9l-5 4zM8 9h8M8 13h5','M5 6h14M5 12h14M5 18h14','M5 12h14m-6-6 6 6-6 6','M4 5h16v14H4zM4 10h16M10 5v14'],
+ic=i=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[i]}"/></svg>`,
+brand=`<svg viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#3555d9"/><path d="M7 12v5m5-8v14m6-9v14m6-18v12m5-14v7" stroke="white" stroke-width="3" stroke-linecap="round"/></svg>`,
+btn=(name,fn,c='',i)=>`<button type="button" class="${c}" data-action="${fn}">${i==null?'':ic(i)}${name}</button>`,
+pill=(name,c='blue')=>`<span class="pill ${c}">${esc(name)}</span>`,tile=(i,c='blue')=>`<span class="tile ${c}">${ic(i)}</span>`,
+initial=n=>esc(n.split(' ').map(x=>x[0]).join('').slice(0,2).toUpperCase()),
+av=(n,i=0)=>`<span class="avatar ${['violet','aqua','blue','amber'][i%4]}">${initial(n)}</span>`,
+field=(title,key,value='',type='text')=>`<label>${title}<input required maxlength="100" name="${key}" type="${type}" value="${esc(value)}" pattern=".*\\S.*"></label>`,
+sel=(title,key,list,v)=>`<label>${title}<select name="${key}">${list.map((x,i)=>`<option value="${i}" ${v===i?'selected':''}>${esc(x)}</option>`).join('')}</select></label>`,
+check=(label,k,v)=>`<label><input name="${k}" type="checkbox" ${v?'checked':''}>${label}</label>`,
+info=(s,c='')=>`<div class="feature ${c}">${s}</div>`,card=s=>`<section class="card inner">${s}</section>`,empty=s=>`<div class="empty">${s}</div>`,head=(s,p,b='')=>`<div class="row pagehead"><div><h1>${s}</h1><p class="sub">${p}</p></div>${b}</div>`,
+
+titles=['Overview','AI agents','Calls','Leads','Campaigns','Automations','Billing','Settings'],
+outcomes=['Callback','Booked','Answered','Escalated'],
+languages=['English','Marathi','Hindi'],
+actions={whatsapp:'WhatsApp confirmation',sheets:'Google Sheets row',crm:'CRM / HubSpot sync'},
+providers=['LiveKit','Bolna','OmniDimension'], models=['Gemini','OpenAI'],
+templates=['Admissions counsellor','AI receptionist','Lead follow-up'],
+dur=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0'),
+money=n=>'₹'+(n/100).toLocaleString('en-IN'),
+stamp=t=>new Date(t*1000).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'}),
+area=(label,key,v='',required=true)=>`<label>${label}<textarea name="${key}" maxlength="800" ${required?'required':''}>${esc(v)}</textarea></label>`,
+by=(list,id)=>list.find(a=>a.id===id), person=id=>by(t.leads,id),
+nameOf=id=>esc(person(id)?.name), owner=()=>t.role==='owner',
+post=(path,data,key)=>api(base()+path,'POST',data,key),
+base=()=>'/api/spaces/'+sid, getKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join(''),
+badge=s=>pill(s,['paid','done','delivered','Booked','active'].includes(s)?'green':['failed','dead','review','Escalated'].includes(s)?'red':['Callback','paused','queued','pending'].includes(s)?'amber':'blue'),
+entry=(title,note,tag,act)=>btn(`<span><b>${esc(title)}</b><small>${esc(note)}</small></span>${tag}`,act,'entry'),
+item=(title,note,control)=>`<div class="item"><div class="grow"><h4>${esc(title)}</h4><p class="sub">${esc(note)}</p></div>${control}</div>`,
+submit=title=>`<button type="submit" class="primary">${title}</button>`;
+
+let account,t,sid='',page=0,toastTimeout,filter='',busy=false,returnFocus;
+function notify(msg){
+    clearTimeout(toastTimeout); $('toast').textContent=msg; $('toast').hidden=false;
+    toastTimeout=setTimeout(()=>$('toast').hidden=true,4200);
+}
+function close(){
+    $('shade').hidden=true; $('workspace').inert=false; $('box').innerHTML='';
+    returnFocus?.focus(); returnFocus=null;
+}
+function panel(title,body,label,save){
+    if($('shade').hidden) returnFocus=document.activeElement;
+    $('workspace').inert=true; $('shade').hidden=false;
+    $('box').innerHTML=`<div class="row"><h2 id="dialog-title">${title}</h2>${btn('<span class="sr">Close</span>','close','icon',12)}</div>`+
+        (label?`<form>${body}${submit(label)}</form>`:`<div class="stack">${body}</div>`);
+    $('box').scrollTop=0;
+    $('box').querySelector('button').focus();
+    if(save) formHandler($('box').querySelector('form'),save);
+}
+async function safely(fn){
+    if(busy)return;
+    busy=true;
+    try{await fn()}catch(error){notify(error.message)}finally{busy=false}
+}
+function formHandler(form,fn){
+    const key=getKey();
+    form.onsubmit=e=>{
+        e.preventDefault();
+        const data=new FormData(form);
+        safely(()=>fn(Object.fromEntries(data),key,data));
+    };
+}
+async function api(path,method='GET',body,key){
+    const response=await fetch(path,{method,headers:{'Content-Type':'application/json','X-Voice-Client':'web',
+        ...(key?{'Idempotency-Key':key}:{})},body:body===undefined?undefined:JSON.stringify(body)});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok){
+        if(response.status===401&&path!=='/api/login'){login();if(path==='/api/me')return null}
+        const err=new Error(typeof data.detail==='string'?data.detail:'Could not complete request. Refresh and check the record.');
+        err.status=response.status;throw err;
+    }
+    return data;
+}
+function access(body){
+    close();
+    $('workspace').innerHTML=`<div class="access"><section class="card stack"><div class="brand">${brand}Your Brand</div>${body}</section></div>`;
+}
+// Identity and workspace access
+function login(newUser=false){
+    account=null; t=null; sid=''; page=0;
+    access(`<div><h1>${newUser?'Create your account':'Welcome back'}</h1><p class="sub">${newUser?'Use the setup code for the first account, or a team invitation.':'Sign in to your voice workspace.'}</p></div>
+        <form class="stack">${newUser?field('Your name','name'):''}${field('Email','email','','email')}
+        <label>Password<input type="password" name="password" autocomplete="${newUser?'new-password':'current-password'}" required minlength="12" maxlength="128" placeholder="At least 12 characters"></label>
+        ${newUser?field('Setup or invitation code','code','','password'):''}
+        ${submit(newUser?'Create account':'Sign in')}</form>
+        ${btn(newUser?'Already registered? Sign in':'Create an account',newUser?'login':'signup','link')}
+        <p class="tiny">Pilot environment · Use sample contacts. Calls and payment flows are for testing.</p>`);
+    formHandler(document.querySelector('.access form'),async data=>{
+        await api(newUser?'/api/signup':'/api/login','POST',data);
+        await boot();
+    });
+}
+async function boot(target=sid){
+    account=await api('/api/me');
+    if(!account)return;
+    sid=by(account.spaces,target)?.id||account.spaces[0]?.id;
+    if(!sid){
+        t=null;access(`<h1>Set up your workspace</h1><p class="sub">Choose a business name and a trial plan. You can invite staff after setup.</p>
+            ${btn('Create workspace','newSpace','primary',11)}${btn('Join with invitation','join')}${btn('Sign out','logout','link')}`);
+        return;
+    }
+    await refresh(0);
+}
+async function refresh(next=page,message=''){
+    try { t=await api(base()) } catch(error) {
+        if(error.status===404){ t=null; sid=''; return boot() }
+        throw error;
+    }
+    go(next); if(message) notify(message);
+}
+function newSpace(){
+    panel('Business setup',field('Business name','name')+sel('Trial plan','plan',['Reception · 100 min','Admissions · 250 min'],1)+
+        info('30 days of practice minutes. You’ll start with one editable agent. No payment required.','blue'),
+        'Create workspace',async x=>{
+            const space=await api('/api/spaces','POST',{name:x.name,plan:+x.plan?'Admissions':'Reception'});
+            await boot(space.id);
+        });
+}
+function spaces(){
+    panel('Your workspaces',account.spaces.map(s=>entry(s.name,s.role,ic(s.id===sid?16:9),'switch:'+s.id)).join('')+
+        btn('Create workspace','newSpace','primary',11)+btn('Join with invitation','join')+btn('Sign out','logout','link'));
+}
+// Shared shell with desktop and phone navigation
+function nav(){
+    const admin=account.operator?btn('Platform admin','admin','navbtn',8):'';
+    return titles.map((n,i)=>!owner()&&[4,5,6].includes(i)?'':(i===4||i===7?`<div class="section eyebrow">${i===4?'Operations':'Manage'}</div>`:'')+
+        btn(n,'go:'+i,'navbtn '+(page===i?'on':''),i)).join('')+admin;
+}
+function go(i){
+    close(); page=+i; filter='';
+    const ws=t.workspace;
+    $('workspace').innerHTML=`<aside><div class="brand">${brand}Your Brand</div>
+        ${btn(tile(8,'violet')+`<span class="grow"><b>${esc(ws.name)}</b><small>${esc(t.role)}</small></span>`+ic(10),'spaces','switch')}
+        <div>${nav()}</div>
+        <div class="push"><div class="budget"><h4>Voice balance</h4><h2 class="sm number">${dur(t.balance.remaining)} <small>min</small></h2>
+        ${owner()?btn('Manage plan','go:6','link'):''}</div></div></aside>
+        <main><header><div class="line desktop crumb"><span class="muted">Workspace</span>${ic(9)}<b>${titles[page]}</b></div>
+        <div class="mob">${btn(`<span class="brand">${brand}<span class="mobname">${esc(ws.name)}</span></span>`+ic(10),'spaces','ghost')}</div>
+        <div class="line">${pill('Pilot','amber')}${btn('Refresh','refresh','ghost desktop')}${btn(initial(account.name),'spaces','avatar')}</div></header>
+        <div class="content">${ws.held?'<div class="notice">Practice suspended by the platform operator.</div>':ws.paused?'<div class="notice">Workspace paused. An owner can resume calls in Settings.</div>':''}
+        ${[overview,agents,calls,leads,campaigns,automations,billing,settings][page]()}</div></main>
+        <div class="mobilebar mob">${['Home','Agents','Calls','Leads','More'].map((n,j)=>btn(n,j===4?'more':'go:'+j,Math.min(page,4)===j?'on':'',j===4?19:j)).join('')}</div>`;
+    if($('search')) $('search').oninput=e=>{
+        filter=e.target.value.toLowerCase();
+        $('rows').innerHTML=page===3?leadRows():callRows(t.calls);
+    };
+}
+// Call activity, tasks and CRM
+function overview(){
+    const open=t.tasks.filter(v=>!v.closed), dates=Array.from({length:7},(_,i)=>Math.floor((Date.now()/1000+19800)/86400)-6+i);
+    const counts=dates.map(d=>t.calls.filter(c=>Math.floor((c.created+19800)/86400)===d).length);
+    const max=Math.max(4,Math.ceil(Math.max(...counts)/4)*4);
+    const week=`<div class="chart sp"><div class="axis">${[4,3,2,1,0].map(j=>`<span>${max*j/4}</span>`).join('')}</div>
+        <div><div class="barzone">${counts.map(n=>`<div class="bar" title="${n} calls" style="height:${100*n/max}%"></div>`).join('')}</div>
+        <div class="days sm">${dates.map(d=>`<span>${new Date(d*86400000).toLocaleDateString('en-IN',{weekday:'short',timeZone:'UTC'})}</span>`).join('')}</div></div></div>`;
+    return head('Overview',esc(t.workspace.name)+' · '+t.agents.filter(a=>a.active).length+' active agents',btn('Test call','test','primary',2))+
+        (!t.calls.length?`<div class="hero"><h2>Run your first practice call</h2><p class="sub">Review your agent, add a sample contact and see how a call becomes a follow-up task.</p><div class="actions sp">${btn('1 · Review agent','go:1')}${btn('2 · Add lead','lead')}${btn('3 · Test call','test')}</div></div>`:'')+
+        `<div class="metrics">${['Calls','Bookings','Leads','Minutes left'].map((n,j)=>`<div class="card metric">
+        <div class="line">${tile([2,17,3,15][j],['blue','green','violet','amber'][j])}<span class="muted">${n}</span></div>
+        <div class="row big number">${[t.calls.length,t.calls.filter(c=>c.outcome==='Booked').length,t.leads.length,dur(t.balance.remaining)][j]}</div></div>`).join('')}</div>
+        <div class="split sp">${card('<h2>Call activity</h2><p class="sub">Last seven days · IST</p>'+week)}
+        ${card(`<div class="row"><h2>Follow-ups ${pill(open.length)}</h2>${btn('All tasks','tasks','link')}</div>`+tasksHTML(open.slice(0,4)))}</div>
+        <div class="card inner sp"><div class="row"><h2>Recent calls</h2>${btn('View all','go:2','link')}</div>${callRows(t.calls.slice(0,5))}</div>`;
+}
+function tasksHTML(list){
+    return list.map(v=>{
+        const c=by(t.calls,v.call);
+        return entry(person(c.lead).name,v.note+' · '+by(t.members,v.owner).name,pill(v.closed?'Done':stamp(v.due),v.closed?'green':'amber'),'task:'+v.id);
+    }).join('')||empty('No follow-ups here yet.');
+}
+function editTask(id){
+    const task=by(t.tasks,id), inputTime=new Date((task.due+19800)*1000).toISOString().slice(0,16);
+    panel('Follow-up',btn('View conversation','detail:'+task.call,'link',2)+field('Next action','note',task.note)+
+        sel('Owner','owner',t.members.map(u=>u.name),t.members.findIndex(u=>u.id===task.owner))+
+        field('Due in India','due',inputTime,'datetime-local')+check('Completed','closed',task.closed),
+        'Save task',async x=>{
+            await api(base()+'/tasks/'+id,'PUT',{...x,owner:t.members[+x.owner].id,closed:!!x.closed,
+                version:task.version,due:Date.parse(x.due+':00+05:30')/1000});
+            await refresh(page,'Task saved');
+        });
+}
+
+
+function agents(){
+    return head('AI agents','Customise the practice transcript and routing preferences.',owner()?btn('New agent','templates','primary',11):'')+
+        `<div class="three">${t.agents.map(a=>card(`<div class="row">${tile(1,'violet lg')}${badge(a.active?'active':'paused')}</div>
+        <h2 class="sp">${esc(a.name)}</h2><p class="sub">Revision ${a.version} · ${esc(a.provider)}</p>
+        <div class="feature sp">${esc(a.greeting)}</div>
+        <div class="actions sp">${owner()?btn('Configure','agent:'+a.id):''}${btn('Test call','test:'+a.id,'link',2)}</div>`)).join('')}</div>
+        <div class="sp">${info('All calls are scripted practice. Provider choices are saved as preferences. The sandbox bridge uses the draft profile configured on the server.','blue')}</div>`;
+}
+function editAgent(id,template=0){
+    const a=by(t.agents,id)||{name:templates[template],greeting:'Hello, I am the AI assistant at '+t.workspace.name+'. How can I help?',
+        answer:'A member of our team will confirm.',provider:'LiveKit',model:'Gemini',active:true,version:0};
+    panel('Agent settings',field('Agent name','name',a.name)+area('Opening line','greeting',a.greeting)+area('Approved answer','answer',a.answer)+
+        sel('Provider preference','provider',providers,providers.indexOf(a.provider))+sel('LiveKit model','model',models,models.indexOf(a.model))+
+        check('Active for campaigns','active',a.active),'Save agent',async x=>{
+            await api(base()+'/agents'+(id?'/'+id:''),id?'PUT':'POST',
+                {...x,version:a.version,active:!!x.active,model:models[x.model],provider:providers[x.provider]});
+            await refresh(1,'Agent saved');
+        });
+}
+const search=()=>'<div class="filter"><input id="search" aria-label="Search" placeholder="Search name, reference or status"></div>';
+function leads(){
+    return head('Leads','Contact records and consent',btn('Add lead','lead','primary',11))+
+        `<div class="filter">${btn('Follow-ups','tasks','',17)}</div>`+search()+card(`<div id="rows">${leadRows()}</div>`);
+}
+function leadRows(){
+    return t.leads.filter(l=>(l.name+' '+l.reference).toLowerCase().includes(filter)).map(l=>
+        entry(l.name,l.reference+' · '+(l.note||'No notes'),l.voice?pill('Voice opt-in','green'):pill('Inbound only',''),'lead:'+l.id)
+    ).join('')||empty('No matching contacts. Add a sample lead to get started.');
+}
+function editLead(id){
+    const l=by(t.leads,id)||{version:0};
+    const history=t.calls.filter(c=>c.lead===id);
+    panel(id?'Lead details':'New lead',field('Contact name','name',l.name)+field('Unique contact reference','reference',l.reference)+
+        area('Notes','note',l.note,false)+check('Opted in to outbound calls','voice',l.voice)+check('Opted in to WhatsApp','whatsapp',l.whatsapp)+
+        area('Opt-in evidence · source and date','evidence','',false)+info('Use fictional contacts. Record evidence when granting or changing consent.')+
+        (history.length?`<div class="cut"><h3>Call history</h3>${callRows(history)}</div>`:''),
+        'Save lead',async x=>{
+            await api(base()+'/leads'+(id?'/'+id:''),id?'PUT':'POST',{...x,voice:!!x.voice,whatsapp:!!x.whatsapp,version:l.version});
+            await refresh(3,'Lead saved');
+        });
+}
+function calls(){
+    return head('Calls','Practice history · IST',btn('Test call','test','primary',2))+search()+card(`<div id="rows">${callRows(t.calls)}</div>`);
+}
+function callRows(list){
+    return list.filter(c=>(person(c.lead).name+' '+person(c.lead).reference+' '+c.outcome+' '+c.agent_name).toLowerCase().includes(filter))
+        .map(c=>entry(person(c.lead).name,[stamp(c.created),c.agent_name,c.language,dur(c.seconds)].join(' · '),badge(c.outcome),'detail:'+c.id))
+        .join('')||empty('No calls to show.');
+}
+function test(id){
+    if(!t.leads.length)return panel('Add a sample caller',info('Add a contact first. Each test is linked to a lead.')+btn('Add lead','lead','primary',11));
+    panel('Test call',info('Scripted test · 91 seconds of practice credit. No dialling or messages.','blue')+
+        sel('Agent','agent',t.agents.map(a=>a.name),Math.max(0,t.agents.findIndex(a=>a.id===id)))+
+        sel('Lead','lead',t.leads.map(l=>l.name+' · '+l.reference),0)+sel('Caller language','language',languages,1)+
+        sel('Example outcome','outcome',outcomes,0),'Run simulation',async (x,key)=>{
+            const c=await post('/calls',{lead:t.leads[x.lead].id,agent:t.agents[x.agent].id,language:languages[x.language],outcome:outcomes[x.outcome]},key);
+            await refresh(2);await detail(c.id);
+        });
+}
+async function detail(id){
+    const c=await api(base()+'/calls/'+id),task=t.tasks.find(v=>v.call===id),a=c.snapshot;
+    panel('Call details',`<div class="row"><h2>${nameOf(c.lead)}</h2>${badge(c.outcome)}</div><p class="sub">${stamp(c.created)} · ${esc(c.language)} · ${dur(c.seconds)}</p>
+        ${info(`<b>${esc(a.name)} · v${c.revision}</b><br>Practice · ${esc(a.provider)} ${a.provider==='LiveKit'?' / Sarvam / '+esc(a.model):''}`)}
+        ${c.simulation?info('Control Plane simulator · '+esc(c.simulation.state)+' · '+stamp(c.simulation.checked),'blue'):''}
+        <h3>Sample transcript</h3>${c.transcript.map((v,i)=>`<div class="chat ${i===1?'':'ai'}"><small>${i===1?'Caller':'AI assistant'}</small>${esc(v)}</div>`).join('')}
+        ${task?btn(task.closed?'View completed task':'Manage follow-up','task:'+task.id,'primary',17):''}
+        ${btn('Open lead','lead:'+c.lead,'',3)}
+        ${owner()?`<div><h3>After the call</h3>${t.jobs.filter(j=>j.call===id).map(jobRow).join('')||'<p class="sub">No actions queued.</p>'}</div>`:''}
+        <small>Practice call ID · ${esc(id)}</small>`);
+}
+// Outreach and automation queue
+function campaigns(){
+    return head('Campaigns','Practice outbound calling with consent checks.',btn('New campaign','campaign','primary',11))+
+        card(`<div class="line">${tile(3,'green')}<div><h2>${t.leads.filter(l=>l.voice).length} eligible contacts</h2><p class="sub">Only leads with voice opt-in can be included.</p></div></div>`)+
+        `<div class="two sp">${t.campaigns.map(c=>card(`<div class="row"><h2>${esc(c.name)}</h2>${badge(c.status)}</div>
+            <p class="sub">${c.language} · ${c.total} contacts</p><div class="feature sp">${c.done} complete · ${c.excluded} excluded · ${c.pending} remaining</div>
+            <div class="actions sp">${['cancelled','done'].includes(c.status)?'':btn('Run '+Math.min(c.pending,10)+' tests','batch:'+c.id+':run','primary')+
+                (c.status==='running'?btn('Pause','batch:'+c.id+':pause'):'')+btn('Cancel','batch:'+c.id+':cancel','link')}
+            ${btn('Results','results:'+c.id,'link')}</div>`)).join('')||empty('Create a draft to review your audience.')}</div>`;
+}
+function campaign(){
+    const eligible=t.leads.filter(l=>l.voice), active=t.agents.filter(a=>a.active);
+    if(!active.length||!eligible.length)return panel('Before you start',info('An active agent and at least one voice opt-in are required.')+btn('Review agents','go:1')+btn('Review leads','go:3'));
+    panel('New campaign',field('Campaign name','name')+sel('Active agent','agent',active.map(a=>a.name),0)+sel('Language','language',languages,0)+
+        '<h3>Audience · up to 100</h3><div class="ticklist">'+eligible.map((l,i)=>`<label><input name="audience" type="checkbox" value="${i}">${esc(l.name)} · ${esc(l.reference)}</label>`).join('')+'</div>',
+        'Save draft',async (x,key,form)=>{
+            const leads=form.getAll('audience').map(i=>eligible[i].id);
+            if(!leads.length)throw Error('Choose at least one contact');
+            await post('/campaigns',{name:x.name,leads,language:languages[x.language],agent:active[x.agent].id},key);
+            await refresh(4);
+        });
+}
+function batch(id,action){
+    const c=by(t.campaigns,id);
+    panel(action==='run'?'Run practice batch':action==='pause'?'Pause campaign':'Cancel campaign',
+        info(action==='run'?`Up to ${dur(Math.min(10,c.pending)*91)} min of practice credit. Each eligible contact gets a sample callback task.`:'This changes the status of this campaign.'),
+        'Confirm',async (_,key)=>{
+            await post('/campaigns/'+id+'/'+action,undefined,key);
+            await refresh(4,'Campaign updated');
+        });
+}
+function jobRow(j){
+    return item(actions[j.action],j.status+' · '+j.attempts+' attempts',
+        ['queued','failed'].includes(j.status)?btn('Review','job:'+j.id,'link'):badge(j.status));
+}
+function automations(){
+    return head('Automations','Choose what to queue after a completed call.',btn('Edit rules','rules','primary',7))+
+        `<div class="three">${Object.entries(actions).map(([k,n],i)=>card(`<div class="row">${tile([18,21,3][i],['green','blue','violet'][i])}${pill(t.workspace.actions.includes(k)?'On':'Off')}</div><h3 class="sp">${n}</h3>`)).join('')}</div>
+        <div class="card inner sp"><h2>Practice queue</h2><p class="sub">Delivery outcomes here are simulations. n8n staging runs separately.</p>
+        ${t.jobs.map(j=>`<div class="cut sm">${btn('Open call · '+nameOf(by(t.calls,j.call).lead),'detail:'+j.call,'link')}${jobRow(j)}</div>`).join('')||empty('No actions yet.')}</div>`;
+}
+function rules(){
+    panel('Workspace controls',check('Pause all practice calls','paused',t.workspace.paused)+
+        '<h3>Queue these actions</h3>'+Object.entries(actions).map(([k,n])=>check(n,k,t.workspace.actions.includes(k))).join('')+
+        info('WhatsApp also needs a separate opt-in. Disabled actions will be suppressed at delivery.'),
+        'Save settings',async x=>{
+            await api(base()+'/settings','PUT',{paused:!!x.paused,actions:Object.keys(actions).filter(k=>x[k])});
+            await refresh(page,'Settings saved');
+        });
+}
+
+
+// Plans, checkout and team management
+function billing(){
+    const b=t.balance;
+    return head('Billing','Test environment · no real payments.',btn('Refresh','refresh','',15))+
+        `<div class="two"><section class="focus"><h3>Available time</h3><div class="big sp">${dur(b.remaining)} <small>min</small></div>
+        <p class="muted sm">${b.active?'Connected practice seconds only. No auto-renewal.':'Renew a base plan to activate any packs.'}</p>
+        ${btn('View ledger','ledger','sp')}</section>
+        ${card('<h2>Allowances</h2>'+ (b.grants.map(g=>item(g.item,'Expires '+stamp(g.expires),pill(dur(g.remaining)+' min'))).join('')||empty('No active grants.')))}</div>
+        <h2 class="sp">Plans & packs</h2><div class="three sp">${Object.entries(t.catalog).map(([name,[paise,seconds,days]])=>card(
+            `<h3>${esc(name)}</h3><div class="big sp">${money(paise)}</div><p class="sub">${seconds/60} minutes · ${days} days</p>${btn(name==='Pack'?'Add minutes':'Choose '+name,'buy:'+name,'large sp')}`)).join('')}</div>
+        <div class="card inner sp"><h2>Orders</h2>${t.orders.map(o=>entry(o.item+' · '+money(o.paise),stamp(o.created)+' · '+o.gateway,badge(o.status),'order:'+o.id)).join('')||empty('Your orders will appear here.')}</div>`;
+}
+function buy(name){
+    const [paise,s,days]=t.catalog[name];
+    panel('Review test order',info(`<h2>${name} · ${money(paise)}</h2>${s/60} minutes · ${days} days`,'blue')+
+        info(name==='Pack'?'Packs need an active base plan.':'This replaces the remaining base minutes immediately on test payment. Active packs carry over.','amber'),
+        'Create test order',async (_,key)=>{
+            const order=await post('/orders',{item:name},key);
+            await refresh(6);showOrder(order.id);
+        });
+}
+function showOrder(id){
+    const o=by(t.orders,id), paid=o.status==='paid';
+    panel(paid?'Practice receipt':'Test checkout',info(`<h2>${money(o.paise)} · ${esc(o.item)}</h2>${o.seconds/60} minutes · ${esc(o.gateway)}<br>${badge(o.status)}`)+
+        `<p class="tiny">Order ${id}<br>${stamp(o.paid_at||o.created)} IST</p>`+
+        (paid?info('Credit applied once. This is a test receipt.','green'):
+        o.gateway==='practice'?btn('Simulate success','pay:'+id+':ok','primary')+btn('Simulate failure','pay:'+id+':fail'):
+        ['pending','failed'].includes(o.status)?`<a class="link" href="/checkout.html?space=${sid}&order=${id}">Open Razorpay test checkout</a>`:info('Check the receipt with the test gateway before trying again.','amber'))+
+        btn('Back to billing','go:6'));
+}
+function settings(){
+    return head('Settings','Workspace and team')+`<div class="two">${card(`<h2>${esc(t.workspace.name)}</h2><p class="sub">Workspace ID · ${sid}</p>
+        <div class="item">Timezone <b>Asia/Kolkata</b></div>
+        <div class="item">Your role ${badge(t.role)}</div>
+        <div class="actions sp">${btn('Switch business','spaces')}${owner()?btn('Workspace controls','rules','link'):''}</div>`)}
+        ${card(`<div class="row"><h2>Members</h2>${owner()?btn('Invite staff','invite','link',11):''}</div>`+t.members.map(m=>
+            item(m.name,m.role,owner()&&m.role==='staff'?btn('Revoke','revoke:'+m.id,'link'):av(m.name))).join(''))}</div>
+        ${owner()?`<div class="card inner sp"><h2>Recent activity</h2>${t.audit.map(a=>item(a.event,stamp(a.at),pill(by(t.members,a.actor)?.name||'System'))).join('')}</div>`:''}`;
+}
+// Explicit handler map keeps user content out of executable code.
+const handlers={
+    admin,hold,
+    close,login:()=>login(),signup:()=>login(true),logout:async()=>{await api('/api/logout','POST');login()},
+    join:()=>panel('Join workspace',field('Invitation code','code','','password'),'Join',async x=>await boot((await api('/api/join','POST',x)).id)),
+    go,spaces,newSpace,switch:id=>boot(id),refresh:()=>refresh(page,'Updated'),
+    more:()=>panel('Workspace menu','<div>'+nav()+'</div>'+btn('Refresh','refresh')+btn('Switch workspace','spaces')+btn('Sign out','logout')),
+    templates:()=>panel('Choose a template',templates.map((v,i)=>btn(v,'template:'+i,'',1)).join('')),
+    template:i=>editAgent('',i),agent:editAgent,lead:editLead,test,detail,task:editTask,
+    tasks:()=>panel('Follow-ups',tasksHTML(t.tasks)),campaign,batch,
+    results:id=>panel('Campaign results',callRows(t.calls.filter(c=>c.campaign===id))),
+    rules,job:id=>panel('Practice delivery',info('Simulate an acknowledgement or retryable failure. No message will leave the app.')+
+        btn('Simulate delivery','deliver:'+id+':ok','primary')+btn('Simulate failure','deliver:'+id+':fail')),
+    deliver:async(id,result)=>{const j=await post('/jobs/'+id+'/practice',{success:result==='ok'});await refresh(5,'Action '+j.status)},
+    ledger:()=>panel('Latest 100 entries',t.ledger.map(l=>item(l.event.split('/')[0],stamp(l.at),pill((l.delta>=0?'+':'−')+dur(Math.abs(l.delta))))).join('')),
+    buy,order:showOrder,pay:async(id,result)=>{await post('/orders/'+id+'/practice',{success:result==='ok'});await refresh(6);showOrder(id)},
+    invite:()=>panel('Invite staff',field('Email','email','','email')+info('Staff can access all CRM records within this business. Send the one-time code privately.'),
+        'Generate code',async x=>{
+            const v=await post('/invitations',x);
+            panel('Invitation ready',info('Valid for 24 hours. No email has been sent.')+`<code>${esc(v.code)}</code>`+btn('Done','close'));
+        }),
+    revoke:id=>panel('Revoke access',info('Tasks for '+esc(by(t.members,id).name)+' will be reassigned to you.','amber'),'Revoke access',async()=>{
+        await post('/members/'+id+'/revoke');await refresh(7,'Access revoked');
+    })
+};
+document.addEventListener('click',e=>{
+    const el=e.target.closest('[data-action]');
+    if(el){const [name,...args]=el.dataset.action.split(':');safely(()=>handlers[name](...args))}
+    else if(e.target===$('shade')&&!busy)close();
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!busy)close()});
+safely(async()=>{
+    await boot(new URLSearchParams(location.search).get('space')||'');
+    if(t&&owner()&&location.search.includes('billing'))go(6);
+});
+
+
+async function admin(){
+    const all=await api('/api/operator');
+    panel('Platform admin',info('Service status only. A platform hold blocks practice calls and staging dispatch independently of business settings.')+
+        all.map(s=>item(s.name,`${s.members} members · ${s.calls} calls · ${s.errors} failed actions${s.paused?' · owner paused':''}`,
+            btn(s.held?'Restore':'Suspend','hold:'+s.id+':'+(s.held?'restore':'pause')))).join(''));
+}
+function hold(id,action){
+    panel(action==='pause'?'Suspend practice':'Restore practice',field('Reason for the audit log','reason'),'Confirm',async x=>{
+        await api('/api/operator/'+id,'PUT',{reason:x.reason,paused:action==='pause'});
+        await refresh(page);
+        await admin();
+    });
+}

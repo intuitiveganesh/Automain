@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Your Brand • AI Workspace</title><meta name="theme-color" content="#f6f8fb"><style>*{box-sizing:border-box}
+body{margin:0;background:#f5f7fb;color:#182338;--ink:#182338;--muted:#617089;--line:#e1e7ef;--blue:#3555d9;--pale:#edf1ff;font:16px/1.5 system-ui,sans-serif}
+button,input,textarea,select{font:inherit;color:inherit}
+button,summary{cursor:pointer}
+button{border:1px solid var(--line);background:#fff;display:inline-flex;justify-content:center;align-items:center;gap:8px;padding:10px 15px;min-height:42px;border-radius:9px;font-size:14px;font-weight:600;transition:background .15s,box-shadow .15s}
+button:hover{background:#f3f6fb;box-shadow:0 1px 3px #243a5811}
+button:disabled{opacity:.52;cursor:default;box-shadow:none}
+button:focus-visible,summary:focus-visible{outline:3px solid #9db8ff;outline-offset:2px}
+.primary{background:var(--blue);color:white;border-color:transparent;box-shadow:0 2px 5px #2442ac22}
+.primary:hover{background:#2440bc}
+.ghost,.icon,.link{background:none;border:none;padding:5px;min-height:32px}
+.link{padding:3px 0;color:var(--blue);font-size:14px}
+.icon{color:#53617a;width:36px;height:36px;padding:5px;flex-shrink:0}
+svg{width:20px;height:20px;flex-shrink:0;vertical-align:middle}
+.row,.line,.actions,.brand,header{display:flex;align-items:center;gap:11px;min-width:0}
+.row,header{justify-content:space-between}
+.actions,.wrap{flex-wrap:wrap}
+.line>div{min-width:0}
+.grow{flex:1;min-width:0}
+.stack{display:flex;flex-direction:column;gap:16px;min-width:0}
+.tiny,.muted,small{color:var(--muted);font-size:14px;font-weight:400}
+.tiny{font-size:13px}
+.eyebrow{font-size:12px;font-weight:650;letter-spacing:1.15px;text-transform:uppercase;color:#6e7e98}
+h1,h2,h3,h4,p{margin:0;overflow-wrap:anywhere}
+h1{font-size:29px;line-height:1.22;letter-spacing:-1px}
+h2{font-size:18px;letter-spacing:-.45px}
+h3{font-size:16px;letter-spacing:-.2px}
+h4{font-size:14px}
+.big{font-size:31px;letter-spacing:-1.1px;font-weight:680;line-height:1.16}
+b,strong{font-weight:620}
+h1+p,h2+p,h3+p{margin-top:5px}
+.sub{color:var(--muted);font-size:14px}
+.sp{margin-top:18px}
+.sm{margin-top:8px}
+.cut{border-top:1px solid var(--line);padding-top:16px}
+.empty{padding:36px 12px;text-align:center;color:var(--muted);font-size:15px}
+.hide,[hidden]{display:none!important}
+
+#frame{container:desk / inline-size;position:relative;height:100dvh;overflow:hidden;background:#f5f7fb}
+#workspace{height:100%;display:grid;grid-template-columns:236px minmax(0,1fr)}
+aside{border-right:1px solid var(--line);background:white;padding:26px 15px 17px;overflow:auto;display:flex;flex-direction:column}
+.brand{font-size:23px;font-weight:750;letter-spacing:-1px;padding:0 10px}
+.brand svg{width:34px;height:34px}
+.switch{margin:29px 0 24px;text-align:left;justify-content:start;padding:10px;gap:9px;max-width:100%;box-shadow:0 2px 3px #1c395207}
+.switch small,.switch b{font-size:12px;display:block}
+.switch b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:123px}
+.navbtn{width:100%;padding:11px 13px;font-weight:400;font-size:14px;justify-content:start;border:none;margin:1px 0;gap:13px;color:#45536c}
+.navbtn.on{background:var(--pale);color:#2949cb;font-weight:630}
+.navbtn svg{width:19px}
+.section{margin:20px 12px 8px}
+.push{margin-top:auto;padding-top:24px}
+.budget{padding:15px;border:1px solid var(--line);border-radius:12px;background:#f8faff}
+.track{display:block;width:100%;height:7px;background:#e6ebf5;border-radius:6px;overflow:hidden;margin:12px 0 9px}
+.track i{display:block;height:100%;background:#4765e7;border-radius:6px}
+.sideend{color:var(--muted);font-size:12px;text-align:center;margin-top:14px}
+
+main{height:100%;overflow:auto;min-width:0}
+header{position:sticky;top:0;z-index:3;background:#fff;border-bottom:1px solid var(--line);padding:0 3%;height:70px}
+.bullet{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor}
+.crumb{font-size:14px}
+.vsep{height:25px;border-right:1px solid var(--line)}
+.avatar,.tile{display:inline-flex;width:37px;height:37px;flex-shrink:0;align-items:center;justify-content:center;font-size:13px;font-weight:650;color:#3155c9;background:#e8eeff;border-radius:50%;padding:0;border:0}
+.tile{border-radius:10px;width:36px;height:36px}
+.tile.lg{width:48px;height:48px;border-radius:14px}
+.lg svg{width:25px;height:25px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:7px;white-space:nowrap;font-size:13px;line-height:1.45;background:#ecf0f6;color:#51627d}
+.green{background:#e3f6ef;color:#067555}
+.amber{background:#fff1da;color:#925100}
+.violet{background:#f0eafe;color:#7649bc}
+.blue{background:#e9efff;color:#2f52c7}
+.red{color:#a73638;background:#ffeded}
+.aqua{background:#dbf4f7;color:#00717b}
+.attention{position:relative}
+.attention:after{content:'';position:absolute;right:7px;top:6px;width:7px;height:7px;background:#4262e5;border:1px solid white;border-radius:50%}
+.good{color:#067858}
+.warn{color:#a9530b}
+.negative{color:#ac303b}
+
+.content{max-width:1540px;margin:auto;padding:28px 3% 50px}
+.pagehead{margin-bottom:24px}
+.card{border:1px solid var(--line);border-radius:15px;background:white;box-shadow:0 2px 3px #27447904;min-width:0;overflow-wrap:anywhere}
+.inner{padding:21px}
+.metrics,.two,.three,.split{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.split{grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);gap:18px}
+.metric{font-weight:400;padding:18px;display:block;text-align:left;cursor:pointer}
+.metric .row{margin-top:16px}
+.metric .line{gap:10px}
+.metric .tile{width:32px;height:32px}
+.metric .tile svg{width:18px}
+.spark{width:42%;height:34px;min-width:0}
+.chart{display:grid;gap:6px;grid-template-columns:27px 1fr;margin:18px 0 0}
+.legend{display:flex;gap:16px;margin-top:11px}
+.key{display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:3px}
+.barzone{height:175px;position:relative;display:flex;justify-content:space-around}
+.barzone:before{content:'';position:absolute;inset:0;background:repeating-linear-gradient(to bottom,#dfe6f1 0 1px,transparent 1px 25%);border-bottom:1px solid #dce5ed}
+.axis{height:191px;margin-top:-9px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;color:#77869d;font-size:12px}
+.bar{width:8%;min-height:0;position:relative;align-self:flex-end;padding:0;border:0;border-radius:6px 6px 0 0;display:flex;flex-direction:column-reverse;gap:0;background:none}
+.bar i{width:100%;background:#4662dc;border-radius:0}
+.bar i:last-child{background:#aabaff;border-radius:5px 5px 0 0}
+.bar i:first-child:last-child{background:#4662dc}
+.bar:hover{filter:brightness(.88)}
+.days{display:flex;justify-content:space-around;color:#687992;font-size:13px}
+.days span{width:14.285%;text-align:center}
+.task{padding:13px 0;border:0;border-bottom:1px solid #ebeff4;justify-content:flex-start;width:100%;font-weight:400;text-align:left;border-radius:0}
+.task:last-child{border:0}
+.task .grow{text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.task small{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis}
+.task .avatar{width:36px;height:36px}
+.time{white-space:nowrap;font-size:13px;color:#576888}
+.thead,.tr{display:grid;grid-template-columns:minmax(160px,1.35fr) minmax(136px,1.05fr) .88fr .76fr 1fr 19px;align-items:center;gap:12px;text-align:left;padding:14px 21px}
+.thead{background:#f8fafc;border-block:1px solid #edf1f5;color:#62738a;font-size:13px;padding-block:10px}
+.tr{width:100%;font-weight:400;border:0;border-bottom:1px solid #edf1f5;border-radius:0;justify-items:start;background:none;font-size:14px}
+.tr:last-child{border-bottom:0}
+.tr .avatar{width:34px;height:34px}
+.tr>.line{max-width:100%;white-space:normal}
+.tbl{overflow:hidden}
+.filter{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+.filter input{max-width:340px;flex:1;min-width:145px}
+.filter select{width:auto;max-width:100%}
+.tall{min-height:235px}
+.feature{padding:16px;background:#f4f7fc;border-radius:11px;font-size:14px}
+.feature.blue{background:#edf2ff}
+.feature.green{background:#e4f6ef}
+.feature.amber{background:#fff1da}
+.feature.red{background:#fff0f0}
+.focus{color:white;background:linear-gradient(130deg,#243b9c,#455fd2);padding:23px;border-radius:16px}
+.focus small,.focus .muted{color:#e5ebff}
+.focus button{color:var(--blue)}
+.focus .track{background:#ffffff40}
+.focus .track i{background:#fff}
+.fill{flex:1}
+.item{display:flex;align-items:center;justify-content:space-between;padding:14px 0;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.item:last-child{border:0}
+.summary{font-size:15px;line-height:1.6}
+.chat{border-radius:14px 14px 14px 2px;background:#eff2f8;padding:13px;max-width:90%;align-self:flex-start}
+.chat.ai{background:#e8edff;border-radius:14px 14px 2px 14px;align-self:flex-end}
+.chat small{display:block;color:#4e5c7a;margin-bottom:3px}
+
+label{display:block;font-size:14px;font-weight:600}
+input,select,textarea{width:100%;padding:11px 12px;font-size:16px;font-weight:400;border:1px solid #ccd5e3;border-radius:9px;background:white;min-width:0}
+label input,label select,label textarea{display:block;margin-top:6px}
+select{appearance:none;background:white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' width='16' height='16'%3E%3Cpath d='M4 6l4 4 4-4' stroke='%23596a81' fill='none' stroke-width='1.8'/%3E%3C/svg%3E") no-repeat right 12px center;padding-right:35px}
+textarea{resize:vertical;min-height:82px}
+input[type=checkbox]{display:inline;width:18px;margin:0 8px 0 0;height:18px;vertical-align:middle;accent-color:var(--blue)}
+input:focus,textarea:focus,select:focus{outline:2px solid #a8bbfc}
+#shade{position:absolute;z-index:20;inset:0;background:#10203a70;display:flex;justify-content:flex-end}
+#box{position:relative;background:white;width:min(510px,100%);max-height:100%;overflow:auto;padding:24px 26px 40px;box-shadow:-10px 0 42px #162f5a16}
+#box>div:first-child{margin-bottom:18px}
+#box form{display:flex;flex-direction:column;gap:17px}
+#box h2{font-size:22px}
+.large{width:100%}
+#toast{position:absolute;z-index:30;bottom:22px;left:50%;transform:translateX(-50%);background:#16243f;color:#fff;font-size:14px;border-radius:11px;padding:14px 20px;max-width:90%;width:max-content;pointer-events:none}
+.mob,#preview{display:none}
+body.ph{background:#dfe6f0}
+body.ph #frame{max-width:412px;margin:0 auto;height:calc(100dvh - 67px);border:6px solid #1f2c45;border-radius:30px;box-shadow:0 12px 50px #26355325}
+body.ph #preview{display:flex;align-items:center;justify-content:center;gap:22px;height:60px;font-size:14px}
+.linklist{display:flex;flex-wrap:wrap;gap:8px}
+
+@container desk (max-width:1140px){#workspace{grid-template-columns:193px minmax(0,1fr)}
+aside{padding-inline:9px}
+.switch b{max-width:94px}
+.metric{padding:13px}
+.metric .big{font-size:26px}
+.content{padding-inline:2.4%}
+.metrics{gap:10px}
+.metric .line{gap:6px}
+.metric .line>span{font-size:13px}
+.split{grid-template-columns:minmax(0,1.35fr) minmax(272px,1fr)}
+.three{grid-template-columns:1fr 1fr}
+.tr,.thead{gap:8px;padding-inline:14px}
+.wide{display:none}
+.inner{padding:17px}
+}
+
+@container desk (max-width:945px){#workspace{display:block}
+aside,.desktop{display:none!important}
+.mob{display:flex}
+.mobilebar{position:absolute;inset:auto 0 0;z-index:4;background:#fff;border-top:1px solid var(--line);padding:5px 6px max(7px,env(safe-area-inset-bottom));justify-content:space-around}
+.mobilebar button{font-size:12px;font-weight:400;padding:6px 1px;gap:3px;border:0;flex-direction:column;color:var(--muted);flex:1}
+.mobilebar button.on{color:var(--blue);background:var(--pale);font-weight:600}
+.content{padding:22px 18px 108px}
+.barzone{height:150px}
+.axis{height:166px}
+header{height:60px;padding:0 15px}
+.mob .brand{padding:0;gap:8px;font-size:17px}
+.brand svg{width:29px;height:29px}
+.mobname{max-width:42cqw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#toast{bottom:88px}
+.pagehead{margin-bottom:18px}
+.three{grid-template-columns:1fr 1fr}
+}
+
+@container desk (max-width:740px){.metrics{grid-template-columns:1fr 1fr}
+.split,.two,.three{grid-template-columns:minmax(0,1fr);gap:14px}
+.content{padding:18px 14px 110px}
+h1{font-size:24px}
+h2{font-size:17px}
+.big{font-size:27px}
+.metric .row{margin-top:12px}
+.metric .tile{width:27px;height:27px}
+.metric{padding:13px 11px}
+.metric .line>span{font-size:13px}
+.metric .big{font-size:24px}
+.metric .line{gap:6px}
+.spark{height:27px;width:36%}
+.thead,.narrow{display:none}
+.tr{grid-template-columns:minmax(0,1fr) auto}
+.tr .smallshow{display:block}
+.tr .avatar{width:33px;height:33px}
+.tr .pill{font-size:12px}
+.callname{font-size:14px}
+.tr small{font-size:12px}
+.inner{padding:16px}
+.pagehead .sub{font-size:13px}
+.pagehead .primary{font-size:14px;padding:9px 11px}
+.pagehead{gap:10px}
+.actions button{flex-grow:1}
+#box{padding:19px 18px 85px}
+.filter input{max-width:none}
+.filter select{max-width:46%}
+.days{font-size:12px}
+.tiny{font-size:12px}
+.chart{grid-template-columns:21px 1fr}
+.eyebrow{font-size:12px}
+.bar{width:9%}
+.focus{padding:19px}
+.mobblock{align-items:start;flex-direction:column}
+.item button{font-size:13px}
+.metric .line>span{white-space:normal}
+}
+
+@container desk (max-width:370px){.metric .tile,.tr .avatar{display:none}
+.primary{padding-inline:10px}
+.content{padding-inline:10px}
+.tr{padding-inline:10px}
+.metric .big{font-size:22px}
+.pagehead .line{gap:3px}
+.pagehead .primary svg{display:none}
+}
+
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.pagehead select{width:auto;font-size:14px}
+.primary{white-space:nowrap}
+.time{max-width:30%;overflow:hidden;text-overflow:ellipsis}
+#box{overflow-wrap:anywhere}
+.chat{font-size:15px}
+.task .grow{display:block}
+.task small{white-space:normal}
+.metric{width:100%}
+.pagehead .line{flex-shrink:0}
+.pagehead .primary{flex-shrink:0}
+#shade:not([hidden])~#toast{bottom:12px}
+
+.switch b{white-space:normal;overflow-wrap:anywhere}
+.switch .tile{width:30px;height:32px}
+.switch{gap:7px}
+.switch b{font-size:13px}
+.mobname{max-width:39cqw}
+
+@container desk (max-width:400px){header{padding-inline:8px;gap:4px}
+header .line{gap:4px}
+.mobname{max-width:35cqw}
+.mob .brand{font-size:15px;gap:4px}
+.mob .ghost{padding:0;gap:2px}
+}
+
+@container desk (max-width:340px){.mobname{max-width:30cqw}
+header .pill{padding:3px}
+.pagehead .primary{font-size:12px}
+}
+
+
+.brand{letter-spacing:-.7px;font-size:21px}
+@container desk (max-width:1140px){.brand{font-size:18px;padding:0 4px}}
+@container desk (max-width:945px){.mob .brand{padding:0;font-size:16px}.mobname{max-width:36cqw}}
+@media(max-width:520px){body.ph #frame{border:0;border-radius:0;max-width:none;box-shadow:none;height:100dvh}body.ph #preview{display:none}}
+</style></head>
+<body><div id="preview"><strong>Mobile preview</strong> <button onclick="phone()">Exit mobile view</button></div><div id="frame"><div id="workspace"></div><div id="shade" hidden><section role="dialog" aria-modal="true" id="box"></section></div><div id="toast" hidden role="status"></div></div><script>
+
+const $=s=>document.getElementById(s), esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;"),
+paths=['M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z','M4 10v4m4-9v14m4-17v20m4-15v10m4-8v6','M7 3H4q-2 0-1 5 3 10 13 13 5 1 5-1v-4l-5-2-2 2q-5-2-6-6l2-2z','M15 21v-2a6 4 0 0 0-12 0v2 M13 7a4 4 0 1 0-8 0 4 4 0 0 0 8 0M17 4q6 3 0 7m1 4q4 1 3 6','M3 9l6-1 11-5v16L9 14l-6-1zM7 14l2 7h4l-2-6M9 8v6','M3 4h7v6H3z M14 14h7v6h-7z M10 7h5q3 0 3 3v4M6 10v5q0 2 3 2h5','M2 5h20v14H2zM2 10h20M6 15h4','M4 7h5m4 0h7M4 17h9m4 0h3M9 4v6h4V4zM13 14v6h4v-6z','M3 21h18M5 21V3h10v18m0-13h5v13M9 7h2M9 11h2m-2 4h2','M9 6l6 6-6 6','M6 9l6 6 6-6','M12 5v14M5 12h14','M6 6l12 12M6 18 18 6','M9 3h6q2 0 2 2v14q0 2-2 2H9q-2 0-2-2V5q0-2 2-2M11 18h2','M5 16h14l-1-3V9a6 6 0 0 0-12 0v4zM10 20h4','M12 2a10 10 0 1 1-.1 0M12 7v5l4 2','M5 12l5 5 9-10','M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 15h3','M4 5h16v12H9l-5 4zM8 9h8M8 13h5','M5 6h14M5 12h14M5 18h14','M5 12h14m-6-6 6 6-6 6','M4 5h16v14H4zM4 10h16M10 5v14'],
+ic=i=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[i]}"/></svg>`,
+brand=`<svg viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#3555d9"/><path d="M7 12v5m5-8v14m6-9v14m6-18v12m5-14v7" stroke="white" stroke-width="3" stroke-linecap="round"/></svg>`,
+btn=(name,fn,c='',i)=>`<button type="button" class="${c}" onclick="${fn}">${i==null?'':ic(i)}${name}</button>`,
+pill=(name,c='blue')=>`<span class="pill ${c}">${esc(name)}</span>`,tile=(i,c='blue')=>`<span class="tile ${c}">${ic(i)}</span>`,
+initial=n=>esc(n.split(' ').map(x=>x[0]).join('').slice(0,2).toUpperCase()),
+av=(n,i=0)=>`<span class="avatar ${['violet','aqua','blue','amber'][i%4]}">${initial(n)}</span>`,
+field=(title,key,value='',type='text')=>`<label>${title}<input required maxlength="80" name="${key}" type="${type}" value="${esc(value)}" pattern=".*\\S.*"></label>`,
+sel=(title,key,list,v)=>`<label>${title}<select name="${key}">${list.map((x,i)=>`<option value="${i}" ${v===i?'selected':''}>${esc(x)}</option>`).join('')}</select></label>`,
+check=(label,k,v)=>`<label><input name="${k}" type="checkbox" ${v?'checked':''}>${label}</label>`,
+info=(s,c='')=>`<div class="feature ${c}">${s}</div>`,card=s=>`<section class="card inner">${s}</section>`,empty=s=>`<div class="empty">${s}</div>`,head=(s,p,b='')=>`<div class="row pagehead"><div><h1>${s}</h1><p class="sub">${p}</p></div>${b}</div>`,
+titles=['Overview','AI agents','Calls','Leads','Campaigns','Automations','Billing','Settings','Platform admin'],templates=['Admissions counsellor','AI receptionist','Lead follow-up'],descriptions=['Answer course questions and book counselling.','Handle enquiries and pass urgent requests to staff.','Call opted-in leads and record the next step.'],plans=['Reception','Admissions','Extra minutes'],prices=[1499,2499,399],mins=[100,250,50],routes=['LiveKit','Bolna','OmniDimension'],languages=['English','Marathi','Hindi'],flows=['WhatsApp confirmation','Google Sheets row','CRM / HubSpot sync'],statuses=['Callback','Booked','Answered','Escalated'],colors=['amber','green','blue','violet'],money=n=>'₹'+n.toLocaleString('en-IN'),dur=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0'),day=d=>new Date(Date.now()-d*86400000).toLocaleDateString('en-IN',{weekday:'short'}),date=()=>new Date().toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}),
+agent=(i,n)=>({type:i,name:templates[i],active:true,route:0,model:0,greeting:'Hello, I’m the AI assistant at '+n+'. How can I help?',faq:i?'We are open from 9 am to 6 pm.':'Counselling is available Monday to Saturday, 10 am to 5 pm.'}),
+tenant=(name,p,seed=false)=>{
+let t={name,p,total:mins[p]*60,used:0,team:['Demo Owner','Aditi Rao'],agents:[agent(p?0:1,name)],leads:[],calls:[],orders:[],flows:[true,true,false],logs:[],campaigns:[],line:'Demo line 01',paused:false};
+if(seed){
+t.agents.push(agent(p?1:2,name));let names=(p?'Aarav Patil,Isha Shah,Rohan Kulkarni,Ananya Joshi,Neha Jain,Omkar Desai,Reva Shah,Arjun Kale,Diya Naik,Parth More,Arya Biswas,Dev Patil,Shreya Joshi,Vihaan Rao,Mira Shah,Kavya Bhat,Aditya Sen,Riya Gupta,Meera Nair,Samir Rao,Tanvi Mehta,Kiran Jadhav,Ved Joshi,Pranav More':'Sagar Shinde,Arpita Roy,Nidhi Pawar,Anya Jain').split(',');
+t.leads=names.map((name,i)=>({name,phone:'+91 •••••• '+(3021+17*i),consent:i%4!==1,wa:i%3!==0,open:i<4,due:['10:30 am','11:00 am','12:15 pm','2:00 pm'][i]||'Today',owner:i%2,note:(p?['Discuss course fees','Confirm campus visit','Check batch timings','Speak to a counsellor']:['Confirm appointment','Share quotation','Return missed call','Check availability'])[i]||'Enquiry handled'}));
+(p?[14,10,17,12,8,13,6]:[2,3,1,5,2,4,1]).forEach((num,d)=>{for(let j=0;j<num;j++){let k=t.calls.length,sec=49+(k*41)%140;t.used+=sec;t.calls.push({id:k,l:k%names.length,a:k%3===2?1:0,d,time:['10:12 am','9:54 am','9:42 am','9:21 am'][j]||'Morning',lang:(k*2)%3,s:[0,1,2,3,1,2,2][k%7],sec,out:j%[3,4,2,4,3,2,4][d]===1})}});
+t.logs=[{cid:0,f:1,ok:false},{cid:1,f:0,ok:true}];
+}return t};
+const fresh=()=>({idx:0,tenants:[tenant('BrightPath Classes',1,true),tenant('Lotus Home Care',0,true)]}),key='workspace-demo-v1';
+let db,t,page=0,timer,range=7,query='',filter=-1,only=-1;
+try{db=JSON.parse(localStorage.getItem(key)||'null')}catch{}
+db=db||fresh();
+function save(){try{localStorage.setItem(key,JSON.stringify(db))}catch{ /* Storage may be disabled for local files. */ }}
+function toast(msg){clearTimeout(timer);$('toast').textContent=msg;$('toast').hidden=false;timer=setTimeout(()=>$('toast').hidden=true,3000)}
+function hide(){$("workspace").inert=false;$('shade').hidden=true;$('box').innerHTML=''}
+function drawer(name,body,submit,fn){$('workspace').inert=true;$('shade').hidden=false;$('box').innerHTML=`<div class="row"><h2>${name}</h2>${btn('<span class="sr">Close</span>','hide()','icon',12)}</div>${submit?`<form>${body}<button class="primary">${submit}</button></form>`:`<div class="stack">${body}</div>`}`;$('box').scrollTop=0;if(fn)$('box').querySelector('form').onsubmit=e=>{e.preventDefault();fn(Object.fromEntries(new FormData(e.target)))};$('box').querySelector('button').focus()}
+$('shade').onclick=e=>{if(e.target===$('shade'))hide()};window.onkeydown=e=>{if(e.key==='Escape')hide()};
+function phone(){document.body.classList.toggle('ph')}
+function go(i=page,f=-1,d=-1){hide();page=i;query='';filter=f;only=d;draw()}
+function done(msg,i=page){save();go(i);toast(msg)}
+function switchTo(i){db.idx=i;range=7;save();go(0)}
+function businesses(){drawer('Switch workspace',db.tenants.map((v,i)=>btn(av(v.name,i)+`<span class="grow"><b>${esc(v.name)}</b><small>${plans[v.p]} · ${v.team.length} members</small></span>`+ic(i===db.idx?16:9),`switchTo(${i})`,'task')).join('')+btn('Create workspace','onboard()','primary',11))}
+function onboard(){drawer('Create workspace',info('1 of 3 · Business setup. Use sample information only.','blue')+field('Business name','name')+field('Demo line label','line','Main reception')+sel('Starting plan · 30-day demo allowance','p',['Reception · ₹1,499 / 100 min','Admissions · ₹2,499 / 250 min'],1)+info('You’ll get a sample line and a starter agent. No payment or number purchase.'),'Continue to agent',x=>{let v=tenant(x.name,+x.p);v.line=x.line;v.agents[0].active=false;db.tenants.push(v);switchTo(db.tenants.length-1);edit(0,true)})}
+function profile(){drawer('Demo account',info('Demo Owner · Account owner<br>Platform access is simulated.')+btn('Switch workspace','businesses()')+btn('Start onboarding','onboard()')+btn('Reset sample data','resetData()')+btn('Sign out','logout()'))}
+function resetData(){drawer('Reset demo?',info('This clears all workspaces and changes in this browser.','amber')+btn('Reset all sample data','db=fresh();switchTo(0)','primary'))}
+function logout(){hide();$('workspace').innerHTML=`<div style="grid-column:1/-1;margin:auto;width:min(92%,410px)" class="card inner stack"><div class="brand">${brand}Your Brand</div><h1>Welcome back</h1><p class="sub">Explore the AI workspace with a demo account.</p>${btn('Continue as Demo Owner','go(0)','primary')}${btn('Create a business','go(0);onboard()')}</div>`}
+function nav(){return titles.map((x,i)=>(i===4||i===6?`<div class="section eyebrow">${i===4?'Automation':'Manage'}</div>`:'')+btn(x,`go(${i})`,'navbtn '+(page===i?'on':''),i)).join('')}
+const testBtn=()=>btn('Test call','test()','primary',2),track=()=>`<span class="track"><i style="width:${Math.min(100,t.used/t.total*100)}%"></i></span>`;
+function draw(){
+ t=db.tenants[db.idx];let open=t.leads.filter(v=>v.open).length;
+ $('workspace').innerHTML=`<aside><div class="brand">${brand}Your Brand</div>${btn(tile(8,'violet')+`<span class="grow"><b>${esc(t.name)}</b><small>Workspace</small></span>`+ic(10),'businesses()','switch')}<div>${nav()}</div><div class="push"><div class="budget"><div class="row"><h4>Voice minutes</h4>${ic(1)}</div>${track()}<small>${Math.floor(t.used/60)} of ${t.total/60} min used</small><div>${btn('Manage plan','go(6)','link')}</div></div></div></aside>
+ <main><header><div class="line desktop crumb"><span class="muted">Workspace</span>${ic(9)}<b>${titles[page]}</b></div><div class="mob">${btn(`<span class="brand">${brand}<span class="mobname">${esc(t.name)}</span></span>`+ic(10),'businesses()','ghost')}</div><div class="line">${btn('Mobile view','phone()','desktop ghost',13)}<span class="pill amber">Demo</span><span class="vsep desktop"></span>${btn('<span class="sr">Notifications</span>','alerts()','icon '+(open?'attention':''),14)}${btn('DO','profile()','avatar')}</div></header>
+ <div class="content">${t.paused?info('This workspace is paused. Platform admin can restore calls.','amber'):''}${[overview,agents,()=>records(2),()=>records(3),campaigns,automation,billing,settings,admin][page]()}</div></main><div class="mobilebar mob">${['Home','Agents','Calls','Leads','More'].map((v,i)=>btn(v,i===4?'more()':`go(${i})`,Math.min(page,4)===i?'on':'',i===4?19:i)).join('')}</div>`}
+function more(){drawer('Workspace menu','<div>'+nav()+'</div>'+btn('Switch or add workspace','businesses()')+testBtn())}
+function alerts(){drawer('Notifications',btn(t.leads.filter(v=>v.open).length+' open follow-ups','go(3,0)','',3)+btn(t.logs.filter(v=>!v.ok).length+' failed actions','go(5)','',5)+btn(dur(t.total-t.used)+' minutes remaining','go(6)','',15))}
+
+
+function spark(vals,i){let color=['#4163e0','#11a988','#9361dc','#e89537'][i],points=vals.map((n,j)=>[j*16,31-26*n/Math.max(1,...vals)]),path=points.map(([x,y],k)=>k?`C${x-8} ${points[k-1][1]},${x-8} ${y},${x} ${y}`:`M${x} ${y}`).join(' ');return `<svg class="spark" viewBox="0 0 96 34" preserveAspectRatio="none"><defs><linearGradient id="g${i}" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".24"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs><path d="${path} L96 34H0Z" fill="url(#g${i})"/><path d="${path}" fill="none" stroke="${color}" stroke-width="2.4" vector-effect="non-scaling-stroke"/></svg>`}
+const when=c=>(c.d?day(c.d):'Today')+' · '+c.time;
+function overview(){
+let days=[6,5,4,3,2,1,0],daily=days.map(d=>t.calls.filter(c=>c.d===d)),calls=t.calls.filter(c=>c.d<range),open=t.leads.map((v,i)=>({...v,i})).filter(x=>x.open),max=Math.max(4,Math.ceil(Math.max(...daily.map(v=>v.length))/4)*4);
+let metrics=[a=>a.length,a=>a.filter(c=>c.s===1).length,a=>new Set(a.map(c=>c.l)).size,a=>Math.floor(a.reduce((n,c)=>n+c.sec,0)/60)];
+return head('Overview',`<span class="narrow">${esc(t.name)} &nbsp;·&nbsp; </span>${t.agents.filter(a=>a.active).length} active agents`,`<div class="line"><select class="narrow" aria-label="Period" onchange="range=+this.value;draw()"><option value="7">Last 7 days</option><option value="1" ${range===1?'selected':''}>Today</option></select>${testBtn()}</div>`)+
+`<div class="metrics">${['Total calls','Bookings','Unique leads','Minutes used'].map((n,i)=>btn(`<div class="line">${tile([2,17,3,15][i],['blue','green','violet','amber'][i])}<span class="muted">${n}</span></div><div class="row"><div class="big">${metrics[i](calls)}</div>${range===7?spark(daily.map(metrics[i]),i):''}</div>`,`go(${[2,2,3,6][i]},${i===1?1:-1},${range===1?0:-1})`,'card metric')).join('')}</div>
+<div class="split sp">${card(`<div class="row"><h2>Call activity</h2><span class="tiny">Last 7 days</span></div><div class="legend tiny"><span><i class="key" style="background:#4662dc"></i>Inbound</span><span><i class="key" style="background:#aabaff"></i>Outbound</span></div>
+<div class="chart"><div class="axis">${[4,3,2,1,0].map(k=>`<span>${max*k/4}</span>`).join('')}</div><div><div class="barzone">${daily.map((a,i)=>{let n=a.length,o=a.filter(c=>c.out).length;return `<button class="bar" title="${day(days[i])} · ${n-o} in / ${o} out" aria-label="${day(days[i])} ${n} calls" onclick="go(2,-1,${days[i]})" style="height:${100*n/max}%"><i style="height:${100*(n-o)/(n||1)}%"></i>${o?`<i style="height:${100*o/n}%"></i>`:''}</button>`}).join('')}</div><div class="days sm">${days.map(d=>`<span>${day(d)}</span>`).join('')}</div></div></div>`)}
+${card(`<div class="row"><h2>Follow-ups &nbsp;${pill(open.length)}</h2>${btn('View all','go(3,0)','link')}</div>`+ (open.sort((a,b)=>Number(b.due==="Today")-Number(a.due==="Today")).slice(0,4).map(x=>btn(av(x.name,x.i)+`<span class="grow"><b>${esc(x.name)}</b><small>${esc(x.note)}</small></span><span class="time">${esc(x.due)}</span>`,`lead(${x.i})`,'task')).join('')||empty('All caught up.'))) }</div>
+<div class="card tbl sp"><div class="row inner"><h2>Recent calls</h2>${btn('View all calls','go(2)','link')}</div>${table(calls.slice(0,5),2)}</div>`}
+function table(arr,p){let call=p===2;return `<div class="thead">${(call?['Contact','AI agent','Language','Duration','Outcome','']:['Contact','Owner','Callback','Opt-in','Status','']).map(n=>`<span>${n}</span>`).join('')}</div>`+(arr.map(v=>{
+let l=call?t.leads[v.l]:v,id=call?v.l:t.leads.indexOf(v);
+return btn(`<span class="line">${av(l.name,id)}<span class="callname"><b>${esc(l.name)}</b><br><small class="tiny">${esc(call?when(v):v.phone)}</small></span></span><span class="narrow">${esc(call?v.agent||t.agents[v.a].name:t.team[l.owner])}</span><span class="narrow">${esc(call?languages[v.lang]:l.open?l.due:'—')}</span><span class="narrow">${call?dur(v.sec):l.consent?'Voice':'—'}</span>${call?pill(statuses[v.s],colors[v.s]):pill(l.open?'Follow-up':'Closed',l.open?'amber':'green')}<span class="narrow">${ic(9)}</span>`,call?`detail(${v.id})`:`lead(${id})`,'tr')}).join('')||empty('No results. Try another filter or add a record.'))}
+function rows(){return table((page===2?t.calls:[...t.leads].reverse()).filter((v,i)=>{if(page===3)i=t.leads.indexOf(v);let l=page===2?t.leads[v.l]:v;return (filter<0||filter===(page===2?v.s:+!l.open))&&(only<0||(page===2?v.d===only:t.calls.some(c=>c.d===only&&c.l===i)))&&[l.name,l.phone].join(' ').toLowerCase().includes(query.toLowerCase())}),page)}
+function records(p){return head(titles[p],p===2?'Review conversations and outcomes.':'Manage contacts and next steps.',p===2?testBtn():btn('Add lead','lead()','primary',11))+`<div class="filter"><input placeholder="Search name or number" aria-label="Search contacts" oninput="query=this.value;$('results').innerHTML=rows()"><select aria-label="Status" onchange="filter=+this.value;$('results').innerHTML=rows()">${['All statuses',...(p===2?statuses:['Follow-up','Closed'])].map((s,i)=>`<option value="${i-1}" ${filter===i-1?'selected':''}>${s}</option>`).join('')}</select>${only>=0?btn((only?day(only):'Today')+' ×','go(page,filter)'):''}</div><div class="card tbl" id="results">${rows()}</div>`}
+function lead(i=-1){let l=t.leads[i]||{open:true,due:'Today',owner:0};
+drawer(i<0?'New lead':'Lead details',field('Contact name','name',l.name)+field('Demo phone reference','phone',l.phone)+sel('Assigned to','owner',t.team,l.owner)+field('Next action or note','note',l.note)+field('Due','due',l.due)+check('Open follow-up','open',l.open)+check('Opted in to outbound calls','consent',l.consent)+check('Opted in to WhatsApp','wa',l.wa)+(i>=0?`<div class="cut"><h3>Conversation history</h3>${t.calls.filter(c=>c.l===i).map(c=>btn(esc(when(c))+' · '+statuses[c.s],`detail(${c.id})`,'task',2)).join('')}</div>`:''),i<0?'Create lead':'Save lead',x=>{if(t.leads.some((z,j)=>j!==i&&z.phone.trim()===x.phone.trim()))return toast('That phone reference already exists');let v={...x,owner:+x.owner,open:!!x.open,consent:!!x.consent,wa:!!x.wa};if(i<0)t.leads.push(v);else t.leads[i]=v;done('Lead saved',3)})}
+function agents(){return head('AI agents','Choose a template, tune its answers and run a test.',btn('New agent','library()','primary',11))+`<div class="three">${t.agents.map((a,i)=>card(`<div class="row">${tile(1,['violet','blue','green'][a.type]+' lg')}${pill(a.active?'Active':'Paused',a.active?'green':'amber')}</div><h2 class="sp">${esc(a.name)}</h2><p class="sub">${descriptions[a.type]}</p><div class="item sp tiny">Voice engine<b>${routes[a.route]}</b></div><div class="item tiny">Calls<b>${t.calls.filter(c=>c.a===i).length}</b></div><p class="tiny sm">English · Marathi · Hindi</p><div class="actions sp">${btn('Configure',`edit(${i})`)}${btn('Test call',`test(${i})`,'link',2)}</div>`)).join('')}</div><h2 class="sp">Agent templates</h2><div class="three sp">${templates.map((v,i)=>btn(v,`edit(-1,false,${i})`,'',11)).join('')}</div>`}
+function library(){drawer('Agent templates',templates.map((n,i)=>btn(`<span class="grow"><b>${n}</b><small>${descriptions[i]}</small></span>`+ic(9),`edit(-1,false,${i})`,'task',1)).join(''))}
+function edit(i,onboard=false,k=0){let a=t.agents[i]||agent(k,t.name);drawer(onboard?'2 of 3 · Set up agent':'Configure agent',info(templates[a.type]+' · '+descriptions[a.type],'blue')+field('Agent name','name',a.name)+field('Opening line','greeting',a.greeting)+`<label>Approved answer<textarea name="faq" required maxlength="500">${esc(a.faq)}</textarea></label>`+sel('Voice provider','route',routes,a.route)+sel('LiveKit language model','model',['Gemini','OpenAI'],a.model)+info('LiveKit uses Plivo and Sarvam. Optional engines run separately. All routes are simulated.')+check('Active for campaigns','active',a.active),onboard?'Continue to test':'Save agent',x=>{if(i<0)i=t.agents.length;t.agents[i]={...a,...x,route:+x.route,model:+x.model,active:!!x.active};done('Agent saved',1);if(onboard)test(i,true)})}
+function routeName(a){return a.route?routes[a.route]:'Plivo → LiveKit → Sarvam → '+['Gemini','OpenAI'][a.model]}
+function test(i=0,start=false){drawer(start?'3 of 3 · Test your agent':'Test call',info('Simulated inbound call · 91 seconds from the demo balance. No real call or message.','blue')+sel('Agent','a',t.agents.map(v=>v.name),i)+field('Sample caller','name','Anika Deshmukh')+sel('Language','lang',languages,1)+sel('Scenario','s',['Request a callback','Book a visit','Ask for information','Ask for a human'],0)+check('Caller agrees to a WhatsApp update','wa',true)+info('After testing, open agent settings to activate or pause campaign access.'),'Run simulation',x=>{if(!available(91))return;let l=t.leads.length;t.leads.push({name:x.name,phone:'Demo #'+(l+1),owner:0,consent:false,wa:!!x.wa});let c=call(l,+x.a,+x.lang,+x.s,false);done('Test completed · 1:31 used',2);detail(c.id)})}
+function available(n){if(t.paused||n>t.total-t.used){toast(t.paused?'Workspace paused':'Not enough minutes. Add a pack in Billing.');return false}return true}
+function call(l,a,lang,s,out){let id=t.calls.length,z=t.agents[a],c={l,a,lang,s,out,id,sec:91,d:0,time:'Just now',route:routeName(z),agent:z.name,greeting:z.greeting,faq:z.faq};t.used+=91;t.calls.unshift(c);let v=t.leads[l];Object.assign(v,{open:s!==2,note:['Return the call','Confirm visit','Question answered','Human handoff'][s],due:s===3?'Now':'Today'});t.flows.forEach((on,f)=>{if(on&&(f||v.wa))t.logs.unshift({cid:id,f,ok:true})});return c}
+function detail(id){let c=t.calls.find(v=>v.id===id),v=t.leads[c.l],a=t.agents[c.a],logs=t.logs.filter(x=>x.cid===id),speech=[['Can you call me later?','I’d like to book a visit.','When are you open?','Can I speak to a person?'],['मला नंतर फोन कराल का?','मला भेट ठरवायची आहे.','वेळ काय आहे?','प्रतिनिधीशी बोलायचे आहे.'],['क्या आप बाद में कॉल कर सकते हैं?','मुझे मिलने का समय चाहिए।','आप कब खुले हैं?','क्या किसी से बात हो सकती है?']][c.lang][c.s];
+drawer('Call #'+(id+1),`<div class="row"><h2>${esc(v.name)}</h2>${pill(statuses[c.s],colors[c.s])}</div><p class="sub">${esc(when(c))} · ${c.out?'Outbound':'Inbound'} · ${languages[c.lang]} · ${dur(c.sec)}</p>${info('<b>'+esc(c.agent||a.name)+'</b><br>'+esc(c.route||routeName(a)))}<h3>Sample transcript</h3><div class="chat ai"><small>AI agent</small>${esc(c.greeting||a.greeting)}</div><div class="chat"><small>Caller</small>${speech}</div><div class="chat ai">${esc([['I’ll ask the team to call you back.','I’ve booked a visit. Our team will confirm the details.',c.faq||a.faq,'I’ll flag this for an immediate callback.'],['आमची टीम तुम्हाला पुन्हा फोन करेल.','भेट नोंदवली आहे. आमची टीम वेळ कळवेल.',c.faq||a.faq,'मी तातडीचा संदेश पाठवते.'],['हमारी टीम आपको वापस कॉल करेगी।','आपकी मुलाकात दर्ज हो गई है। हमारी टीम समय बताएगी।',c.faq||a.faq,'मैं टीम को तुरंत सूचित करती हूँ।']][c.lang][c.s])}</div><h3>After the call</h3><div>${logs.map(x=>`<div class="item tiny">${flows[x.f]} ${pill(x.ok?'Delivered':'Failed',x.ok?'green':'red')}</div>`).join('')||'<small>No action recorded</small>'}</div>${btn('Open lead',`lead(${c.l})`,'primary',3)}${btn('Automation history','go(5)')}${btn('Agent settings',`edit(${c.a})`)}`)}
+
+
+function campaigns(){return head('Campaigns','Simulate follow-up calls to opted-in leads.',btn('New campaign','campaign()','primary',11))+card(`<div class="line">${tile(3)}<div><h2>${t.leads.filter(v=>v.consent).length} eligible contacts</h2><p class="sub">${t.leads.filter(v=>!v.consent).length} excluded without voice opt-in</p></div></div>${btn('Review consent','go(3)','link sm')}`)+`<div class="card inner sp"><h2>Campaign history</h2>${t.campaigns.map((c,i)=>`<div class="item"><div><b>${esc(c.name)}</b><p class="sub">${c.ids.length} calls · ${dur(c.ids.length*91)} min</p></div>${btn('Results',`results(${i})`)}</div>`).join('')||empty('Create your first demo campaign.')}</div>`}
+function campaign(){let n=t.leads.filter(v=>v.consent).length;drawer('New campaign',field('Campaign name','name','Enquiry follow-up')+sel('Active agent required','a',t.agents.map(v=>v.name+(v.active?'':' · paused')),t.agents.findIndex(v=>v.active))+sel('Language','lang',languages,0)+info(`All ${n} opted-in contacts · ${dur(n*91)} min from your demo balance. New results update lead tasks.`,'amber')+check('I reviewed the audience and consent','ok',false),'Run simulated calls',x=>{if(!n||!x.ok||!t.agents[x.a].active)return toast('Check agent status, audience and consent');if(!available(n*91))return;let ids=[];t.leads.forEach((v,i)=>{if(v.consent)ids.push(call(i,+x.a,+x.lang,ids.length%4,true).id)});t.campaigns.unshift({ids,name:x.name});done('Campaign simulated');results(0)})}
+function results(i){let c=t.campaigns[i];drawer(esc(c.name),c.ids.map(id=>{let v=t.calls.find(c=>c.id===id);return btn(esc(t.leads[v.l].name)+' · '+statuses[v.s],`detail(${id})`,'task',2)}).join(''))}
+function automation(){return head('Automations','Run n8n actions after a completed call.')+`<div class="three">${flows.map((v,i)=>card(`<div class="row">${tile([18,21,3][i],['green','aqua','violet'][i])}${pill(t.flows[i]?'Enabled':'Off',t.flows[i]?'green':'')}</div><h3 class="sp">${v}</h3><p class="sub">${['Only with WhatsApp consent','Append a row per call','Upsert the lead by ID'][i]}</p><div class="actions sp">${btn(t.flows[i]?'Disable':'Enable',`toggleFlow(${i})`)}${btn('Preview payload',`payload(${i})`,'link')}</div>`)).join('')}</div><div class="card inner sp"><h2>Execution history</h2><p class="sub">Demo deliveries only · retries reuse the same action ID.</p>${t.logs.map((l,i)=>`<div class="item"><div class="grow"><h4>${flows[l.f]}</h4>${btn('Call #'+(l.cid+1),`detail(${l.cid})`,'link')}</div>${pill(l.ok?l.retried?'Recovered':'Delivered':'Failed',l.ok?'green':'red')}${l.ok?'':btn('Retry',`retry(${i})`)}</div>`).join('')||empty('Run a test call to generate events.')}</div>`}
+function toggleFlow(i){t.flows[i]=!t.flows[i];done('Workflow updated')}
+function payload(i){drawer('Example n8n event',info(`<b>${flows[i]}</b><br>Trigger · call.completed`)+`<pre>${esc(JSON.stringify({event:'call.completed',workspace_id:db.idx+1,action_id:'example-01-'+i,lead_id:31,call_id:101,action:flows[i],outcome:'callback'},null,2))}</pre>`+info('Example only. Production sends only the fields required by the action.'))}
+function retry(i){let l=t.logs[i];if(!t.flows[l.f]||(!l.f&&!t.leads[t.calls.find(c=>c.id===l.cid).l].wa))return toast('Check workflow and consent');l.ok=l.retried=true;done('Action delivered on retry')}
+function billing(){let left=t.total-t.used;return head('Billing','Prepaid voice minutes · demo payments only.',btn('Add minutes','checkout(2)','primary',11))+`<div class="two"><div class="focus"><h3>${plans[t.p]} · 30 days</h3><div class="big sp">${dur(left)} <small>min remaining</small></div>${track()}<small>${dur(t.used)} used of ${t.total/60} minutes · one line</small><div class="sp">${btn('Renew plan','checkout(t.p)')}</div></div>${card(`<h2>How usage works</h2><p class="sub sp">Each connected AI second counts. No automatic overage or renewal. Top-ups need an active plan.</p><p class="sub sp">Demo time is fixed. Renewing or changing plans starts a new period and replaces unused base minutes. Packs carry over.</p>`)}</div><h2 class="sp">Plans & top-ups</h2><div class="three sp">${plans.map((name,i)=>card(`<h3>${name}</h3><div class="big sp">${money(prices[i])}</div><p class="sub">${mins[i]} min · ${i===2?90:30} days</p>${btn(i===t.p?'Renew':i===2?'Buy pack':'Change plan',`checkout(${i})`,'large sp')}`)).join('')}</div><div class="card inner sp"><h2>Payment history</h2>${t.orders.map(o=>`<div class="item"><div><b>${plans[o.p]} · ${money(prices[o.p])}</b><p class="tiny">DEMO-${o.id} · ${o.date}</p></div>${pill(o.status,o.status==='Paid'?'green':'amber')}${btn(o.status==='Paid'?'Receipt':'Resume',`pay(${o.id})`)}</div>`).join('')||empty('No demo payments yet.')}</div>`}
+function checkout(p){drawer('Review order',info(`<b>${plans[p]} · ${money(prices[p])}</b><br>${mins[p]} minutes · ${p===2?'90 days, active plan required':'30 days, replaces unused plan allowance'}`,'blue')+sel('Simulated Razorpay checkout','method',['UPI','Card','Net banking'])+info('No real funds, credentials, taxes or mandates. Test prices only.'),'Create order',x=>{let id=t.orders.length+1;t.orders.unshift({p,id,date:date(),status:'Pending',method:['UPI','Card','Net banking'][x.method]});save();draw();pay(id)})}
+function pay(id){let o=t.orders.find(x=>x.id===id);drawer(o.status==='Paid'?'Demo receipt':'Payment simulator',info(`<h2>${money(prices[o.p])} · ${plans[o.p]}</h2>${esc(t.name)}<br>DEMO-${id} · ${o.date} · ${o.method}<br>${mins[o.p]} min · ${o.status}`)+(o.status==='Paid'?info('Payment credited once. Sample receipt only.','green')+btn('Back to billing','go(6)'):btn('Simulate success',`settle(${id},true)`,'primary')+btn('Simulate failure',`settle(${id},false)`)+btn('Leave pending','go(6)','link')))}
+function settle(id,ok){let o=t.orders.find(x=>x.id===id);if(o.status==='Paid')return;o.status=ok?'Paid':'Failed';if(ok){if(o.p===2)t.total+=3000;else{let pack=t.total-Math.max(t.used,mins[t.p]*60);t.total=mins[o.p]*60+pack;t.used=0;t.p=o.p}}done(ok?'Balance updated':'Payment failed · no credit',6);pay(id)}
+function settings(){return head('Settings','Manage the current business and its staff.')+`<div class="two">${card(`<h2>Workspace</h2><div class="item">Business<b>${esc(t.name)}</b></div><div class="item">Voice line<b>${esc(t.line)}</b></div><div class="item">Timezone<b>Asia/Kolkata</b></div>${btn('Edit workspace','editBusiness()','sp')}`)}${card(`<div class="row"><h2>Team access</h2>${btn('Add staff','staff()','link',11)}</div>${t.team.map((x,i)=>`<div class="item">${av(x,i)}<span class="grow">${esc(x)}</span>${pill(i?'Counsellor':'Owner')}</div>`).join('')}`)}</div><div class="sp">${info('Local prototype. Use invented contacts only. Role enforcement, authentication and provider credentials belong on the server.','amber')}</div>`}
+function editBusiness(){drawer('Edit workspace',field('Business','name',t.name)+field('Line label','line',t.line),'Save changes',x=>{Object.assign(t,x);done('Workspace updated')})}
+function staff(){drawer('Add sample staff',field('Name','name')+info('Counsellor · can own follow-ups. No email will be sent.'),'Add member',x=>{t.team.push(x.name);done('Member added')})}
+function admin(){return head('Platform admin','Operator preview · cross-workspace access is simulated.')+info('In production this console requires a separate operator role. Pausing blocks new voice calls.','blue')+`<div class="card inner sp"><div class="row"><h2>Businesses</h2>${btn('Create','onboard()','link',11)}</div>${db.tenants.map((v,i)=>`<div class="item"><div class="grow"><b>${esc(v.name)}</b><p class="sub">${plans[v.p]} · ${v.calls.length} calls · ${v.logs.filter(l=>!l.ok).length} failed actions</p></div>${pill(v.paused?'Paused':'Active',v.paused?'amber':'green')}${btn(v.paused?'Restore':'Pause',`pauseTenant(${i})`)}${btn('Open',`switchTo(${i})`,'link')}</div>`).join('')}</div>`}
+function pauseTenant(i){let v=db.tenants[i];v.paused=!v.paused;done('Workspace '+(v.paused?'paused':'restored'))}
+draw()
+
+
+</script></body></html>

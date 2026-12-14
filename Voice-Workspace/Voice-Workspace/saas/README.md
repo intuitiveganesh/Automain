@@ -1,0 +1,112 @@
+# Your Brand voice workspace
+
+A standalone web and mobile web pilot for a small admissions or reception team. The same FastAPI process serves both layouts and saves business records in SQLite. Keep this instance separate from any existing automation services. It uses no production database, workflow credentials, sample passwords or real phone numbers.
+
+**Scope** · New code lives in `saas/`. Live telephony, external n8n workflows and any separate voice service are outside this distribution. This application owns pilot accounts, practice minutes and follow-ups. The existing Control Plane remains the intended owner of live voice calls.
+
+## Run locally
+
+From the extracted folder, use Python 3.12.
+
+```bash
+cd saas
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python run_local.py
+```
+
+On Windows PowerShell use `.venv\Scripts\Activate.ps1` for activation. The first start prompts privately for a temporary setup code. Use a random, unique value. Open [the local workspace](http://127.0.0.1:8100) and select **Create an account**. Supply the setup code and a separate password of at least 12 characters. The first account is also the platform operator. Once registered the bootstrap code no longer grants access. Restart without it. Keep credentials out of Git and chat.
+
+For a non-interactive first run inject `VOICE_SETUP_CODE` from the operator's secret store. To use a separate container, run `docker compose -f compose.yaml up --build` **from saas/** with that variable set for initial registration. The container binds to loopback and uses its own named volume. It does not import the parent Compose project. The two run modes use separate databases.
+
+## Try it in ten minutes
+
+1. Create a business and choose Admissions for a 250-minute trial. Open AI agents, configure the greeting and the approved FAQ response, then save. Future edits increment the agent version. Completed calls preserve their original answers.
+2. Add a fictional lead with a unique reference. Select voice and WhatsApp independently. Record the source and date for any granted opt-in.
+3. Choose Calls → Test call → Marathi → Callback. The simulated 91-second call creates an open task and deducts exactly 91 seconds. Open the call, change the assigned team member or next step and mark the task complete. A booked outcome is an example and does not hold a calendar slot.
+4. Queue a campaign draft with selected eligible leads. Run up to ten scripted calls per batch. A changed opt-in excludes the contact at run time. An insufficient balance rolls the entire batch back. Each simulated campaign call uses 91 seconds and creates a callback.
+5. Open Automations. Simulate a failed action and retry it. Inspect the call and the updated status. Disabling a rule or withdrawing WhatsApp consent suppresses the corresponding pending delivery.
+6. Under Billing choose Add minutes. Simulate failure, open the same order again and simulate success. One pack adds 3,000 seconds once. No card or bank details are needed.
+7. Under Settings invite a staff member by email. The app displays a one-time code for 24 hours and does not send email. Share the code privately. In a second browser session register with the invited email and code, or join through the account menu. Refresh to see changes from another session.
+8. Switch businesses from the workspace name. The operator can use Platform admin to suspend practice and staging dispatch for any business. A hold stays in effect if the owner resumes their local controls.
+
+## What runs
+
+| Area | Implementation | Limits |
+|---|---|---|
+| Identity | scrypt hashes, hashed session tokens, 12-hour HttpOnly cookies, invite codes, origin checks, login throttling | No email verification, MFA, SSO or password recovery. Any signed-in user can own a new trial business. |
+| Team | Workspace-scoped owner and staff memberships, immediate revocation, owner reassignment of tasks | Staff share that business’s lead, call and task records. The operator sees business metadata and counters only unless also a member. |
+| Agents | Templates, preferences, versioned edits, immutable call snapshots | LiveKit, Bolna, OmniDimension and model choices are metadata. No hosted-engine provisioning. |
+| Voice | Practice transcripts and optional explicit Control Plane simulator command | No automatic phone calls, inbound SIP, recordings or real-time audio. The simulator uses the separate configured draft, not the local FAQ. |
+| CRM | Leads, consent history, tasks, owners, due times in IST, search and stale-edit checks | Single small-business snapshot. No automatic refresh, bulk import or scheduling service. |
+| Billing | Per-second grants, expiry, replacements, order history, idempotent captures, test gateway | Test credits only. No live payments, refunds, mandates, tax invoices or automatic renewal. |
+| Actions | Transactional queue, suppression, retry budget, optional signed staging delivery | Practice delivery updates queue status. External delivery requires a separate staging receiver. |
+| Mobile | Responsive layout, bottom navigation and manifest | Requires a network connection to the same server. No native iOS or Android binary or offline queue. |
+
+### Access and data boundaries
+
+The API derives the user from the session cookie and checks the membership inside each business transaction. A workspace identifier is never proof of membership. Owner-only operations include agent changes, subscription purchases, settings, invitations, campaign dispatch and delivery review. The operator cannot read an unrelated workspace snapshot. Practice controls are intentionally visible. Use fictional data only.
+
+`VOICE_DB` overrides `saas/data/pilot.sqlite3`. Use one process and persistent local storage for this pilot. SQLite serialises writers and uses WAL. Use its backup API or the SQLite shell's `.backup` command to make a consistent backup, then verify a restore in a different directory with `PRAGMA integrity_check`. Keep backups outside the repository. Do not copy only the main file while writers are active.
+
+For private staging behind a TLS reverse proxy set `VOICE_HTTPS=1` and `VOICE_ORIGIN` to the exact HTTPS origin without a trailing slash. Serve at the root of a dedicated hostname and restrict access to the pilot team. Add request body limits, rate limiting, trusted host validation and retention controls at deployment. The supplied local server and Compose binding are loopback only. The mobile layout is available on another device only when both devices have access to a shared server.
+
+## Routes and accounting
+
+Inspect `/openapi.json` for typed request bodies. Browser mutations require `X-Voice-Client: web` and same-origin access. A signed gateway callback uses its own authentication. Supply an `Idempotency-Key` on call creation, campaign creation and transitions, and order creation. A retry with different input under the same key fails.
+
+| Route | Purpose |
+|---|---|
+| `/api/signup`, `/api/login`, `/api/logout`, `/api/me`, `/api/join` | Identity, membership list and invite acceptance |
+| `/api/spaces` | Create a trial workspace |
+| `/api/spaces/{space}` | Read the current role-scoped snapshot |
+| `/agents`, `/leads`, `/tasks/{id}` under the workspace | Create and update records |
+| `/calls` and `/calls/{id}` | Run a local simulation or read its transcript |
+| `/campaigns` and `/campaigns/{id}/{run,pause,cancel}` | Manage practice batches |
+| `/settings`, `/invitations`, `/members/{id}/revoke` | Configure integrations and access |
+| `/jobs/{id}/practice` | Local delivery result |
+| `/orders`, `/orders/{id}/practice`, `/orders/{id}/checkout` | Order creation and disjoint settlement paths |
+| `/api/operator`, `/api/operator/{space}` | Operator health summary and reasoned holds |
+
+The catalog stores INR paise and whole seconds. A 30-day Reception trial includes 6,000 seconds and Admissions includes 15,000. A test renewal immediately replaces unused base minutes. Unexpired packs carry over and require an active base subscription. The ledger records credits, replacements and debits. Expiry is computed from each grant at read time. Read the balance from eligible grants instead of summing ledger rows. All times persist as UTC epoch seconds.
+
+## Staging boundaries
+
+**Keep the default practice mode for local use.** Nothing below is needed for a local walkthrough. Never reuse live credentials or point the staging worker at a live workflow.
+
+### Razorpay test
+
+Inject `VOICE_GATEWAY=razorpay-test`, `VOICE_RZP_KEY` with a test key ID, `VOICE_RZP_SECRET` and a separate `VOICE_RZP_WEBHOOK`. Configure a test webhook to `/api/razorpay/webhook` for `payment.captured` and `payment.failed`. The checkout page loads the vendor script only after the owner starts test checkout. The server verifies the raw-body signature, external order ID, amount, currency and captured status. A client redirect never issues credit. The order and grant transaction rejects another payment against a paid order. Treat orders in creating or review as reconciliation work. Check the receipt in the test gateway before retrying. There is no automated recovery for an ambiguous create response.
+
+Reference links include [Orders](https://razorpay.com/docs/api/orders/create/), [webhook validation](https://razorpay.com/docs/webhooks/validate-test/) and [payment events](https://razorpay.com/docs/webhooks/payments/).
+
+### Voice Control Plane
+
+Use only a dedicated sandbox. The CLI requires `VOICE_CP_SPACE` equal to the local workspace ID, `VOICE_CP_TENANT` mapped by the operator, `VOICE_CP_URL` pointing to the sandbox service root and `VOICE_CP_SECRET` containing a sandbox caller key. The assumed draft profile is `assistant@draft`. Set `VOICE_CP_PROFILE` to the provider’s draft identifier if different. Run `python connectors.py SPACE_ID --cp-sim PRACTICE_CALL_ID` for an existing LiveKit preference. The adapter posts a stable idempotency key to `/v1/calls` with `channel=sim`, `test=true`, an empty recipient and no owner approval. It checks the returned tenant and channel, then audits the correlation. This command may use vendor resources even without a phone number. Run the same command again to read that call’s status with GET. Reopen the call details to see the last checked state. No remote transcript, contact or tool arguments are retained. It does not replace the practice transcript or meter the result.
+
+### n8n staging receiver
+
+Bind `VOICE_N8N_SPACE`, `VOICE_N8N_URL` and `VOICE_N8N_SECRET` to one test endpoint and workspace. Run `python connectors.py SPACE_ID --n8n-once` to claim at most one due action. The job lease is 90 seconds. Validate `X-Voice-Signature` as `sha256=` plus the hex HMAC-SHA256 over `X-Voice-Time`, a literal dot and the raw request bytes. Validate timestamp freshness, workspace and `practice=true`. Deduplicate by `action_id` and reply with `{"accepted":"<action_id>"}` after durable acceptance. Return the same acknowledgement for a duplicate. The payload contains opaque IDs, the outcome and action type. No transcript, contact number or credential is included. The worker treats an acknowledgement as staging acceptance, not proof of downstream delivery. After a failure retries become due at 1, 5, 20 and 60 minutes. The fifth failed dispatch is terminal. No scheduler is bundled.
+
+## Verification
+
+From `saas/` run the following.
+
+```bash
+python -m unittest -v
+node --check static/app.js
+node --check static/checkout.js
+node tests/client.mjs
+```
+
+The Python tests use temporary databases and mock outbound requests. The Node 22+ test exercises the JavaScript handlers against a disposable local HTTP server using a minimal DOM substitute. For real browser layout and two-session testing, install Playwright and Chromium in a development environment and run `python tests/browser_smoke.py`. Set `CHROME_BIN` if using a compatible system executable. These tests do not exercise external accounts.
+
+### Before a live pilot
+
+1. Validate the separately versioned Control Plane and Studio against a staging tenant. Map numbers, approved profiles, consent, protected contacts, calling hours and tenant-specific routing. Support inbound and outbound lifecycles, connected-time reservations and reconciliation before live metering.
+2. Separate trial and commercial entitlements. Replace practice endpoints in any live deployment. Add verified identity, operator MFA, recovery, stronger rate limits, privacy and retention controls, plus scoped reporting and audit export.
+3. Exercise Razorpay test checkout and webhook delivery end to end. Implement refunds, settlement review, tax documents and credit adjustments before enabling real collections.
+4. Validate a signed n8n staging workflow against test destinations, including duplicate suppression, receipt capture and rollback. Maintain an independently versioned staging workflow.
+5. Verify responsive layouts, backups, recovery and load before release. Move to PostgreSQL with scoped row policies and pagination before multi-instance rollout. Keep any existing deployment independent until approved.
+

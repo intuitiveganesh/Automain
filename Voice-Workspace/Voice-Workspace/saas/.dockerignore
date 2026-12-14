@@ -1,0 +1,11 @@
+*
+!requirements.txt
+!app.py
+!billing.py
+!business.py
+!connectors.py
+!core.py
+!identity.py
+!schema.sql
+!static/
+!static/**

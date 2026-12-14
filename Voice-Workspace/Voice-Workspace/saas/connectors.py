@@ -1,0 +1,159 @@
+"""Opt-in sandbox bridges. No phone number, live dispatch or credentials in client data."""
+import argparse
+import hashlib
+import hmac
+import json
+import os
+import re
+from urllib.parse import urlsplit
+
+import httpx
+from fastapi import APIRouter, Request
+
+from core import (PREFIX, Input, audit, member, now, one, record, require, rows, tx, uid)
+
+router = APIRouter()
+
+
+class Delivery(Input):
+    success: bool
+
+
+def permitted(db, space, job):
+    ws = one(db, "SELECT * FROM spaces WHERE id=?", space)
+    call = record(db, "calls", space, job["call"])
+    contact = record(db, "leads", space, call["lead"])
+    if db.execute("SELECT 1 FROM holds WHERE space=?", (space,)).fetchone():
+        return False
+    enabled = not ws["paused"] and job["action"] in json.loads(ws["actions"])
+    return enabled and (job["action"] != "whatsapp" or contact["whatsapp"])
+
+
+def finish(db, space, job, success):
+    attempts = job["attempts"]+1
+    status = "delivered" if success else ("dead" if attempts >= 5 else "failed")
+    delay = [60, 300, 1200, 3600, 0][attempts-1]
+    db.execute("""UPDATE jobs SET status=?,attempts=?,lease=NULL,due=? WHERE space=? AND id=?""",
+               (status, attempts, now()+delay, space, job["id"]))
+    audit(db, space, "worker", "action."+status, job["id"])
+    return status
+
+
+def suppress(db, space, ident):
+    db.execute("UPDATE jobs SET status='suppressed',lease=NULL WHERE space=? AND id=?", (space, ident))
+    audit(db, space, "worker", "action.suppressed", ident)
+    return "suppressed"
+
+
+@router.post(PREFIX+"/jobs/{ident}/practice")
+def practice(request: Request, space: str, ident: str, data: Delivery):
+    with tx() as db:
+        member(db, request, space, True)
+        job = record(db, "jobs", space, ident)
+        if job["status"] not in ("queued", "failed"):
+            return {"status":job["status"]}
+        if not permitted(db, space, job):
+            return {"status": suppress(db, space, ident)}
+        return {"status": finish(db, space, job, data.success)}
+
+
+def config(prefix, space):
+    if os.getenv(prefix+"_SPACE") != space:
+        raise ValueError("Bridge is not bound to this workspace")
+    endpoint = os.environ[prefix+"_URL"].rstrip("/")
+    secret = os.environ[prefix+"_SECRET"]
+    target = urlsplit(endpoint)
+    if target.scheme != "https" or not target.hostname or target.username or target.query or target.fragment or len(secret)<16:
+        raise ValueError("Provide a fixed HTTPS endpoint and a service secret")
+    return endpoint, secret
+
+
+def run_job(space):
+    """One due action per invocation. Receiver must deduplicate action_id across retries."""
+    url, secret = config("VOICE_N8N", space)
+    lease = uid()
+    with tx() as db:
+        pending = rows(db, """SELECT * FROM jobs WHERE space=? AND status IN ('queued','failed','sending')
+                              AND due<=? ORDER BY due,rowid LIMIT 1""", space, now())
+        if not pending:
+            return "idle"
+        job = pending[0]
+        if not permitted(db, space, job):
+            return suppress(db, space, job["id"])
+        call = record(db, "calls", space, job["call"])
+        payload = {"event":"call.completed", "version":1, "practice":True, "workspace_id":space,
+                   "call_id":call["id"], "lead_id":call["lead"], "outcome":call["outcome"],
+                   "action_id":job["id"], "action":job["action"]}
+        db.execute("UPDATE jobs SET status='sending',lease=?,due=? WHERE space=? AND id=?",
+                   (lease, now()+90, space, job["id"]))
+    raw = json.dumps(payload, separators=(",", ":")).encode()
+    ts = str(now())
+    signature = hmac.new(secret.encode(), ts.encode()+b"."+raw, hashlib.sha256).hexdigest()
+    try:
+        res = httpx.post(url, content=raw, timeout=6, trust_env=False, follow_redirects=False,
+                         headers={"Content-Type":"application/json", "Idempotency-Key":job["id"],
+                                  "X-Voice-Time":ts, "X-Voice-Signature":"sha256="+signature})
+        success = res.is_success and res.json() == {"accepted": job["id"]}
+    except (ValueError, httpx.HTTPError):
+        success = False
+    with tx() as db:
+        current = record(db, "jobs", space, job["id"])
+        if current["lease"] != lease:
+            return "lost lease"
+        return finish(db, space, current, success)
+
+
+def control_plane(space, call_id):
+    """Exercise the separate Control Plane's outbound sim contract for a recorded practice call."""
+    url, secret = config("VOICE_CP", space)
+    tenant = os.environ["VOICE_CP_TENANT"]
+    profile = os.getenv("VOICE_CP_PROFILE", "assistant@draft")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}@draft", profile):
+        raise ValueError("Use a sandbox draft profile")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", tenant):
+        raise ValueError("Invalid sandbox tenant")
+    with tx(False) as db:
+        require(not db.execute("SELECT 1 FROM holds WHERE space=?", (space,)).fetchone(), "Paused", 409)
+        call = record(db, "calls", space, call_id)
+        require(not one(db, "SELECT paused FROM spaces WHERE id=?", space)["paused"], "Paused", 409)
+        require(json.loads(call["snapshot"])["provider"] == "LiveKit", "Unsupported practice profile", 409)
+        links = rows(db, "SELECT tenant,remote FROM simulation_links WHERE space=? AND call_id=?", space, call_id)
+    # First run creates a simulator intent. Subsequent invocations only poll its specific call.
+    options = {"headers": {"Authorization": "Bearer "+secret}, "timeout": 8,
+               "follow_redirects": False, "trust_env": False}
+    if links:
+        if links[0]["tenant"] != tenant:
+            raise ValueError("Workspace mapping changed")
+        res = httpx.get(url+"/v1/calls/"+links[0]["remote"], **options)
+    else:
+        intent = {"tenant":tenant, "direction":"outbound", "channel":"sim", "to":"", "test":True,
+                  "owner_approved":False, "reason":"test", "profile":profile,
+                  "idempotency_key":f"voice:{space}:{call_id}"}
+        res = httpx.post(url+"/v1/calls", json=intent, **options)
+    result = res.raise_for_status().json()
+    remote = result.get("call_id", "")
+    state = result.get("state", "")
+    if (result.get("tenant_id") != tenant or result.get("test") is not True
+            or result.get("channel") != "sim" or not re.fullmatch(r"c_[a-zA-Z0-9_-]{1,96}", remote)
+            or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,48}", state)
+            or (links and links[0]["remote"] != remote)):
+        raise ValueError("Control Plane response did not match the sandbox")
+    with tx() as db:
+        changed = db.execute("""INSERT INTO simulation_links VALUES(?,?,?,?,?,?)
+                       ON CONFLICT(space,call_id) DO UPDATE SET state=excluded.state,checked=excluded.checked
+                       WHERE remote=excluded.remote AND tenant=excluded.tenant""",
+                       (space, call_id, tenant, remote, state, now()))
+        require(changed.rowcount == 1, "Simulator mapping conflict", 409)
+        audit(db, space, "operator", "cp.sim", call_id+"/"+remote)
+    return {"call_id":remote, "state":state}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Manually exercise a staging connector")
+    parser.add_argument("space")
+    commands = parser.add_mutually_exclusive_group(required=True)
+    commands.add_argument("--n8n-once", action="store_true")
+    commands.add_argument("--cp-sim", metavar="PRACTICE_CALL_ID")
+    args = parser.parse_args()
+    print(run_job(args.space) if args.n8n_once else control_plane(args.space, args.cp_sim))
+
