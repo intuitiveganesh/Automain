@@ -22,6 +22,16 @@ class Matching(unittest.TestCase):
         self.assertIs(knowledge.match(CONFIG, "मला फीसबद्दल माहिती हवी"), FEES)  # Marathi suffix
         self.assertIs(knowledge.match(CONFIG, "वेळ काय आहे।"), HOURS)  # danda ends the word
 
+    def test_suffix_does_not_cross_virama_nukta_or_digits(self):
+        rate = {"knowledge": [{"id": "r", "question": "Rate?", "answer": "x", "keywords": ["दर"]}]}
+        self.assertIsNone(knowledge.match(rate, "मुझे सिर में दर्द है"))  # दर्द (pain) is not दर (rate)
+        self.assertIs(knowledge.match(rate, "दराबद्दल सांगा"), rate["knowledge"][0])  # vowel-sign suffix still matches
+        stop = {"escalation": {"keywords": ["बस"], "on_unanswered": False}}
+        self.assertIsNone(knowledge.escalate(stop, "मैं बस्ती से हूँ", None))
+        self.assertIsNone(knowledge.match({"knowledge": [{"id": "k", "question": "q", "answer": "a", "keywords": ["क"]}]}, "क़िला"))
+        self.assertIsNone(knowledge.match({"knowledge": [{"id": "n", "question": "q", "answer": "a", "keywords": ["१०"]}]}, "१००० रुपये"))
+        self.assertEqual(knowledge.escalate(CONFIG, "मला तक्रारी करायच्या आहेत", None), "Caller said “तक्रार”")
+
     def test_tie_break_and_question_text(self):
         both = "fee hours"
         self.assertIs(knowledge.match(CONFIG, both), FEES)  # one hit each, first in list

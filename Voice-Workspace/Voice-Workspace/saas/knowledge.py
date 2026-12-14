@@ -15,6 +15,13 @@ def words(text):
     return WORD.findall(unicodedata.normalize("NFC", text).casefold())
 
 
+def suffixed(word, keyword):
+    """A Devanagari word with a suffix after the keyword. A virama or nukta next would change the keyword's last
+    letter (दर is not दर्द), and digits stay whole numbers (१० is not १०००)."""
+    return (DEVANAGARI.match(keyword) is not None and word.startswith(keyword) and not keyword[-1].isdigit()
+            and word[len(keyword)] not in "\u094d\u093c")
+
+
 def contains(haystack, phrase):
     """Whole-word phrase match. A Devanagari word may carry a suffix (फीस matches फीसबद्दल), a Latin word may not."""
     n = len(phrase)
@@ -22,7 +29,7 @@ def contains(haystack, phrase):
         return False
     for start in range(len(haystack) - n + 1):
         window = haystack[start:start + n]
-        if all(h == p or (DEVANAGARI.match(p) and h.startswith(p)) for h, p in zip(window, phrase)):
+        if all(h == p or suffixed(h, p) for h, p in zip(window, phrase)):
             return True
     return False
 
