@@ -167,3 +167,19 @@ class NumberLevel(Base):
         self.assertLess(time.perf_counter() - started, 1.5)
         self.assertEqual(sum(l["dnc"] for l in leads), 60)
         self.assertEqual(sum(l["dnc_by"] == "number" for l in leads), 2)
+
+    def test_owner_move_saves_its_evidence_and_dnc_is_always_0_or_1(self):
+        number = "+910000066666"
+        first = self.client.post(self.url + "/leads", json=dict(name="First", reference="e-1", voice=True, whatsapp=True,
+                                 evidence="Form", phone=number)).json()["id"]
+        bare = self.client.post(self.url + "/leads", json=dict(name="Bare", reference="e-2")).json()["id"]
+        with core.tx() as db:
+            db.execute("INSERT INTO do_not_contact VALUES(?,?,NULL,?)", (self.space, first, core.now()))
+        r = self.client.put(self.url + "/leads/" + first, json=dict(name="First", reference="e-1", voice=True,
+                            whatsapp=True, phone="", evidence="Number reassigned, carrier letter 1 Dec", version=1))
+        self.assertEqual(r.status_code, 200, r.text)
+        with core.tx(False) as db:
+            kept = [row["evidence"] for row in db.execute("SELECT evidence FROM consent WHERE lead=?", (first,))]
+        self.assertIn("Number reassigned, carrier letter 1 Dec", kept)
+        flags = {l["id"]: l["dnc"] for l in self.client.get(self.url).json()["leads"]}
+        self.assertIs(flags[bare], 0)

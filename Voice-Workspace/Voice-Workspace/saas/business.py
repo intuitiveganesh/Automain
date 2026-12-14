@@ -107,7 +107,7 @@ def snapshot(request: Request, space: str):
             "leads": [dict(l, phone=masked(l["phone"])) for l in rows(db, """WITH stopped AS (
                             SELECT DISTINCT o.phone FROM do_not_contact d JOIN lead_phones o ON o.space=d.space AND o.lead=d.lead
                             WHERE d.space=?)
-                          SELECT l.*,p.phone,(own.lead IS NOT NULL OR p.phone IN (SELECT phone FROM stopped)) dnc,
+                          SELECT l.*,p.phone,(own.lead IS NOT NULL OR COALESCE(p.phone IN (SELECT phone FROM stopped), 0)) dnc,
                             CASE WHEN own.lead IS NOT NULL THEN CASE WHEN own.actor IS NULL THEN 'contact' ELSE 'staff' END
                                  WHEN p.phone IN (SELECT phone FROM stopped) THEN 'number' END dnc_by
                           FROM leads l LEFT JOIN lead_phones p ON p.space=l.space AND p.lead=l.id
@@ -200,7 +200,7 @@ def lead(request: Request, space: str, data: Lead, ident: str = ""):
             ident = uid()
             db.execute("""INSERT INTO leads(name,reference,voice,whatsapp,note,updated,space,id,version)
                           VALUES(?,?,?,?,?,?,?,?,1)""", (*values, space, ident))
-        if changed or renewed:
+        if changed or renewed or moved:  # keep the evidence for any consent-relevant change
             db.execute("INSERT INTO consent VALUES(?,?,?,?,?,?,?)",
                        (space, ident, data.voice, data.whatsapp, data.evidence, user["id"], now()))
         if data.phone is not None:
