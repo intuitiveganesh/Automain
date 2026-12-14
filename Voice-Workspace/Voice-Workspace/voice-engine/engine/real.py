@@ -104,7 +104,11 @@ class LiveKitChannel:
         self.rtc, self.frames, self.gone = rtc, queue.Queue(), False
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
-        self.run(self.join(url, token))
+        try:
+            self.run(self.join(url, token))
+        except BaseException:
+            self.loop.call_soon_threadsafe(self.loop.stop)
+            raise
 
     def run(self, coroutine, timeout=30):
         return asyncio.run_coroutine_threadsafe(coroutine, self.loop).result(timeout)
