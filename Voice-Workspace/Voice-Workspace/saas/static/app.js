@@ -253,7 +253,7 @@ function agents(){
         `<div class="three">${t.agents.map(a=>card(`<div class="row">${tile(1,'violet lg')}${badge(a.active?'active':'paused')}</div>
         <h2 class="sp">${esc(a.name)}</h2><p class="sub">Revision ${a.version} · ${esc(a.provider)}${a.transfer?' · Live transfer to '+esc(a.transfer.number):''}</p>
         <div class="feature sp">${esc(a.greeting)}</div>
-        <div class="actions sp">${owner()?btn('Configure','agent:'+a.id):''}${btn('Test call','test:'+a.id,'link',2)}</div>`)).join('')}</div>
+        <div class="actions sp">${owner()?btn('Configure','agent:'+a.id):''}${btn('Live profile','profile:'+a.id,'link')}${btn('Test call','test:'+a.id,'link',2)}</div>`)).join('')}</div>
         <div class="sp">${info('All calls are scripted practice. Provider choices are saved as preferences. The sandbox bridge uses the draft profile configured on the server.','blue')}</div>`;
 }
 function editAgent(id,template=0){
@@ -264,6 +264,7 @@ function editAgent(id,template=0){
     panel('Agent settings',field('Agent name','name',a.name)+area('Opening line','greeting',a.greeting)+area('Fallback answer · used when no approved answer matches','answer',a.answer)+
         sel('Provider preference','provider',providers,providers.indexOf(a.provider))+sel('LiveKit model','model',models,models.indexOf(a.model))+
         check('Active for campaigns','active',a.active)+
+        (id?btn('Live agent profile · prompt, voices, tools and limits','profile:'+id,'link'):'')+  // W1
         '<h3>Approved answers</h3><p class="sub">Practice calls answer with the entry whose keywords the caller uses most. Up to 50.</p>'+
         rowsFor.map((e,i)=>`<fieldset class="cut"><legend>${e.question?esc(e.question):'New answer'}</legend>
             <label>Question<input name="q:${i}" maxlength="100" value="${esc(e.question)}"></label>
@@ -297,6 +298,100 @@ function editAgent(id,template=0){
             await refresh(1,'Agent saved');
         });
 }
+// --- W1 agent profile ---
+// The profile the Control Plane fetches at every call start. Owners edit a draft and publish it; staff read it.
+// The staff number stays in Agent settings and is never part of the profile.
+const toolNotes={next_batches:'Tell callers the next batches, dates and fees from the facts below',
+    search_knowledge:'Look up your approved knowledge before answering a question',
+    save_lead_details:'Save what the caller shares: profession, experience, goal, interest',
+    reserve_seat:'Hold a seat. Stays off until seat payments are approved',
+    send_whatsapp_details:'Send details on WhatsApp once per call, only with WhatsApp opt-in',
+    schedule_callback:'Book a call back inside calling hours',
+    transfer_to_human:'Pass the caller to staff when they are available, else book a call back',
+    note_unanswered:'Note questions it could not answer for your team',
+    opt_out:'Stop calls, or all contact, when the caller asks',
+    data_deletion_request:'Record a request to delete the caller’s data',
+    machine_answered:'Mark calls that reach voicemail or a screening assistant',
+    end_call:'End the call with an outcome. Always on'},
+    sampleCaller={lead_name:'Asha Sample',lead_reference:'sample-1',programme:'Data analytics',call_script:'Follow up on the enquiry',last_calls_summary:'2 Dec: Callback.'},
+    num=(title,k,v,min,max)=>`<label>${title}<input name="${k}" type="number" required min="${min}" max="${max}" value="${esc(v)}"></label>`,
+    toggle=(title,note,k,v,fixed)=>`<label><input name="${k}" type="checkbox" role="switch" ${v?'checked':''} ${fixed?'disabled':''}>${esc(title)}<small class="sub"> · ${esc(note)}</small></label>`,
+    splitList=s=>(s||'').split(/[,\n]/).map(v=>v.trim()).filter(Boolean), defaultVoice='sarvam:bulbul-v2:anushka';
+let prof;
+async function profile(id){
+    const [p,revs]=await Promise.all([api(base()+'/agents/'+id+'/profile'),api(base()+'/agents/'+id+'/profile/revisions')]);
+    const d=p.draft.profile, live=p.live, ro=!owner(), off=ro?'disabled':'';
+    // The profile's own order first (the first language greets), then the rest of the workspace catalog.
+    const langs=[...d.languages,...languages().filter(l=>!d.languages.includes(l))], outs=[...d.outcomes,...outcomes().filter(o=>!d.outcomes.includes(o))];
+    prof={id,draft:p.draft,next:(revs[0]?.revision||0)+1};
+    const body=info(live?`Live revision ${live.revision} · published ${stamp(live.updated)}. Draft revision ${p.draft.revision}.`:`Not live yet. Draft revision ${p.draft.revision}.`,live?'green':'amber')+
+        (ro?info('Only an owner can change or publish the profile.'):'')+
+        `<fieldset ${off}><legend>Prompt</legend>
+        <label>Fixed part · role, rules and tone, cached for speed<textarea name="static" maxlength="8000" required>${esc(d.prompt.static)}</textarea></label>
+        <label>Per-call part · filled in for each caller<textarea id="profiledynamic" name="dynamic" maxlength="2000">${esc(d.prompt.dynamic)}</textarea></label>
+        <div class="line wrap" role="group" aria-label="Insert a per-call slot">${p.slots.map(s=>btn('{{'+s+'}}','profileslot:'+s,'chip')).join('')}</div></fieldset>`+
+        `<fieldset ${off}><legend>Languages, greetings and voices</legend><p class="sub">The first language ticked greets the caller. Voices are tried in order.</p>`+
+        langs.map((l,i)=>`<div class="cut">${check('Speak '+esc(l),'lang:'+i,d.languages.includes(l))}
+            <label>Greeting in ${esc(l)}${i?' · optional':''}<input name="greet:${i}" maxlength="300" value="${esc(d.greeting[l])}"></label>
+            <label>Voices for ${esc(l)} · comma separated<input name="voice:${i}" maxlength="340" value="${esc((d.voices[l]||[defaultVoice]).join(', '))}"></label></div>`).join('')+'</fieldset>'+
+        `<fieldset ${off}><legend>Models</legend><div class="two">
+        <label>Speech to text<input name="stt" required maxlength="64" value="${esc(d.models.stt)}"></label>
+        <label>Text to speech<input name="tts" required maxlength="64" value="${esc(d.models.tts)}"></label></div>
+        <label>Language models · primary first, then backups, comma separated<input name="llm" required maxlength="200" value="${esc(d.models.llm.join(', '))}"></label>
+        ${check('Cache the fixed part of the prompt','cache',d.models.cache)}</fieldset>`+
+        `<fieldset ${off}><legend>Tools during calls</legend>${Object.keys(toolNotes).map(k=>toggle(k.replaceAll('_',' '),toolNotes[k],'tool:'+k,d.tools[k],k==='end_call'||k==='reserve_seat')).join('')}</fieldset>`+
+        `<fieldset ${off}><legend>Hand-off to staff</legend><p class="sub">The staff number is set in Agent settings and never sent with the profile.</p>
+        ${check('Offer a live hand-off to staff','handoff',d.handoff.enabled)}
+        <div class="two">${num('From hour · IST','hstart',d.handoff.hours.start,0,23)}${num('Until hour · IST','hend',d.handoff.hours.end,1,24)}</div>
+        ${check('Brief the staff member before connecting','announce',d.handoff.announce)}</fieldset>`+
+        `<fieldset ${off}><legend>Limits</legend><div class="two">${num('Longest call · seconds, 60–900','max_seconds',d.limits.max_seconds,60,900)}
+        ${num('Wrap-up warning · seconds before the end, 10–120','wrap_up_seconds',d.limits.wrap_up_seconds,10,120)}
+        ${num('Caller silent · seconds, 3–30','silence_seconds',d.limits.silence_seconds,3,30)}
+        ${num('No voice after greeting · seconds, 5–30','no_voice_seconds',d.limits.no_voice_seconds,5,30)}
+        ${num('Longest reply · tokens, 40–400','reply_tokens',d.limits.reply_tokens,40,400)}</div></fieldset>`+
+        `<fieldset ${off}><legend>Facts and outcomes</legend>
+        <label>Facts the agent may say · one per line, up to 20, 300 characters each<textarea name="facts" maxlength="6100">${esc(d.facts.join('\n'))}</textarea></label>
+        <div role="group" aria-label="Call outcomes the agent may report">${outs.map((o,i)=>check(esc(o),'out:'+i,d.outcomes.includes(o))).join('')}</div></fieldset>`+
+        `<div class="actions">${btn('Preview with a sample caller','profilepreview:'+id)}${ro?'':btn('Publish to live','profilepublish:'+id)}</div>`+
+        '<h3>Published revisions</h3>'+(revs.length?revs.map(r=>item('Revision '+r.revision,[r.actor,stamp(r.published),r.source?'copy of revision '+r.source:''].filter(Boolean).join(' · '),
+            live&&r.revision===live.revision?pill('Live','green'):ro?'':btn('Roll back','profileback:'+id+':'+r.revision,'link'))).join(''):empty('Nothing published yet.'));
+    panel('Live agent profile',body,ro?'':'Save draft',async x=>{
+        const chosen=langs.filter((l,i)=>x['lang:'+i]), at=l=>langs.indexOf(l);
+        if(!chosen.length)throw Error('Choose at least one language');
+        const facts=(x.facts||'').split('\n').map(v=>v.trim()).filter(Boolean);
+        const data={languages:chosen,
+            greeting:Object.fromEntries(chosen.map(l=>[l,(x['greet:'+at(l)]||'').trim()]).filter(([,v])=>v)),
+            prompt:{static:x.static,dynamic:x.dynamic||''},
+            voices:Object.fromEntries(chosen.map(l=>[l,splitList(x['voice:'+at(l)])])),
+            models:{stt:(x.stt||'').trim(),llm:splitList(x.llm),tts:(x.tts||'').trim(),cache:!!x.cache},
+            tools:Object.fromEntries(Object.keys(toolNotes).map(k=>[k,k==='end_call'||(k!=='reserve_seat'&&!!x['tool:'+k])])),
+            handoff:{enabled:!!x.handoff,hours:{start:+x.hstart,end:+x.hend},announce:!!x.announce},
+            limits:Object.fromEntries(['max_seconds','wrap_up_seconds','silence_seconds','no_voice_seconds','reply_tokens'].map(k=>[k,+x[k]])),
+            facts,outcomes:outs.filter((o,i)=>x['out:'+i])};
+        await api(base()+'/agents/'+id+'/profile/draft','PUT',{profile:data,revision:p.draft.revision});
+        await profileSaved(id,'Draft saved');
+    });
+}
+const profileSaved=async(id,message)=>{await profile(id);notify(message)},
+profileHandlers={profile,
+    profileslot:s=>{const box=$('profiledynamic');box.setRangeText?.('{{'+s+'}}',box.selectionStart,box.selectionEnd,'end');box.focus()},
+    profilepreview:id=>panel('Preview with a sample caller',info('Fills the saved draft’s prompt with these sample values. Plain text only: no AI runs and nothing is saved.')+
+        Object.entries({business:t.workspace.name,language:languages()[0],...sampleCaller}).map(([k,v])=>`<label>${esc(k.replaceAll('_',' '))}<input name="${k}" maxlength="300" value="${esc(v)}"></label>`).join('')+
+        '<div class="feature" id="profileout" aria-live="polite">The filled prompt shows here.</div>'+btn('Back to the profile','profile:'+id,'link'),'Fill the prompt',async x=>{
+            const r=await post('/agents/'+id+'/profile/preview',{slots:Object.fromEntries(Object.entries(x).filter(([,v])=>v.trim()))});
+            $('profileout').innerHTML=`<h4>Fixed part</h4><p>${esc(r.static)}</p><h4>Per-call part</h4><p>${esc(r.dynamic)}</p>`;
+        }),
+    profilepublish:id=>panel('Publish to live',info(`Draft revision ${prof.draft.revision} goes live as revision ${prof.next}. The Control Plane uses it from the next call. Save your changes first: only the saved draft is published.`,'amber')+
+        btn('Back to the profile','profile:'+id,'link'),'Publish revision '+prof.next,async(x,key)=>{
+            const r=await post('/agents/'+id+'/profile/publish',{revision:prof.draft.revision},key);
+            await profileSaved(id,'Revision '+r.revision+' is live');
+        }),
+    profileback:(id,n)=>panel('Roll back to revision '+esc(n),info(`Live becomes a copy of revision ${esc(n)}, published as revision ${prof.next}. Your draft is not changed.`,'amber')+
+        btn('Back to the profile','profile:'+id,'link'),'Roll back',async(x,key)=>{
+            const r=await post('/agents/'+id+'/profile/rollback/'+encodeURIComponent(n),undefined,key);
+            await profileSaved(id,'Revision '+r.revision+' is live');
+        })};
+// --- end W1 ---
 const search=()=>'<div class="filter"><input id="search" aria-label="Search" placeholder="Search name, reference or status"></div>';
 function leads(){
     return head('Leads','Contact records and consent',btn('Add lead','lead','primary',11))+
@@ -759,6 +854,7 @@ const handlers={
     rules,rule:editRule,delrule:deleteRule,chip,preview,resolve,draft,copy,tab:k=>{view.tab=k;view.shown=50;return loadInbox()},inboxmore:()=>{view.shown=Math.min(200,view.shown+50);return loadInbox()},job:id=>panel('Practice delivery',info('Simulate an acknowledgement or retryable failure. No message will leave the app.')+
         btn('Simulate delivery','deliver:'+id+':ok','primary')+btn('Simulate failure','deliver:'+id+':fail')),
     callreview:callReview,callresolve:callResolve,
+    ...profileHandlers,  // W1
     wareview:id=>panel('WhatsApp message to review',info('Meta gave no clear answer, so this message may have gone out. Check WhatsApp Manager first and allow a resend only if it did not arrive. Nothing is sent again automatically.','amber')+
         btn('Mark sent','waresolve:'+id+':sent','primary')+btn('Allow resend','waresolve:'+id+':resend')),
     waresolve:async(id,resolution)=>{await post('/jobs/'+id+'/review',{resolution},getKey());await refresh(page,resolution==='sent'?'Marked sent':'Back in the queue for one more send')},

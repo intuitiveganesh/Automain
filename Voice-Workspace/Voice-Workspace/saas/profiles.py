@@ -88,7 +88,6 @@ class Publish(Input):
 
 class Preview(Input):
     slots: dict[Slot, Annotated[str, StringConstraints(max_length=300)]] = {}
-    prompt: Prompt | None = None  # unsaved edits; none previews the saved draft
 
 
 def check(db, space, profile):
@@ -234,15 +233,14 @@ def rollback(request: Request, space: str, agent: str, revision: int):
 
 @router.post(PREFIX+"/agents/{agent}/profile/preview")
 def preview(request: Request, space: str, agent: str, data: Preview):
-    """The prompt with sample slot values filled in: plain text replacement, no AI. Unfilled slots stay visible."""
+    """The saved draft's prompt with sample slot values filled in: plain text replacement, no AI. Unfilled slots
+    stay visible."""
     with tx(False) as db:
         member(db, request, space)
         record(db, "agents", space, agent)
         found = db.execute("SELECT profile FROM agent_profiles WHERE space=? AND agent=? AND stage='draft'",
                            (space, agent)).fetchone()
-        require(data.prompt or found, "Open the profile first")
-        prompt = data.prompt or Profile.model_validate_json(found["profile"]).prompt
-        used = SLOT.findall(prompt.static + prompt.dynamic)
-        require(all(s in SLOTS for s in used), "Unknown slot in the prompt", 422)
+        require(found, "Open the profile first")
+        prompt = json.loads(found["profile"])["prompt"]
         fill = lambda text: SLOT.sub(lambda m: data.slots.get(m[1], m[0]), text)
-        return {"static": fill(prompt.static), "dynamic": fill(prompt.dynamic)}
+        return {"static": fill(prompt["static"]), "dynamic": fill(prompt["dynamic"])}

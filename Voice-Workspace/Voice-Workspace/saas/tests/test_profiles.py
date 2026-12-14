@@ -170,16 +170,12 @@ class Lifecycle(Profiles):
         self.assertEqual(self.client.post(self.path + "/rollback/9", headers={"Idempotency-Key": "r2"}).status_code, 404)
         self.assertIn("profile.rolled_back", self.events())
 
-    def test_preview_fills_slots_without_saving(self):
+    def test_preview_fills_the_saved_draft(self):
         self.save(prompt={"static": "You work for {{business}}.", "dynamic": "Caller {{lead_name}} asked about {{programme}}."})
         r = self.client.post(self.path + "/preview", json={"slots": {"business": "Pilot", "lead_name": "Asha"}})
         self.assertEqual(r.json(), {"static": "You work for Pilot.", "dynamic": "Caller Asha asked about {{programme}}."})
-        unsaved = {"static": "Hi {{lead_name}}", "dynamic": ""}
-        r = self.client.post(self.path + "/preview", json={"slots": {"lead_name": "Ravi"}, "prompt": unsaved})
-        self.assertEqual(r.json()["static"], "Hi Ravi")
         self.assertEqual(self.client.post(self.path + "/preview", json={"slots": {"phone": "x"}}).status_code, 422)
-        bad = {"static": "Hi {{phone}}", "dynamic": ""}
-        self.assertEqual(self.client.post(self.path + "/preview", json={"prompt": bad}).status_code, 422)
+        self.assertEqual(self.client.post(self.path + "/preview", json={"slots": {"lead_name": "x" * 301}}).status_code, 422)
 
 
 class Export(Profiles):
