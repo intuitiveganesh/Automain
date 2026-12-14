@@ -256,12 +256,12 @@ function agents(){
         <div class="actions sp">${owner()?btn('Configure','agent:'+a.id):''}${btn('Test call','test:'+a.id,'link',2)}</div>`)).join('')}</div>
         <div class="sp">${info('All calls are scripted practice. Provider choices are saved as preferences. The sandbox bridge uses the draft profile configured on the server.','blue')}</div>`;
 }
-function editAgent(id,template=0){
+function editAgent(id,template=0,draft={}){
     const tpl=t.solution.templates[template]||t.solution.templates[0];
-    const a=by(t.agents,id)||{name:tpl.name,greeting:tpl.greeting.replaceAll('{business}',t.workspace.name),
-        answer:tpl.answer,provider:'LiveKit',model:'Gemini',active:true,version:0};
+    const a={...(by(t.agents,id)||{name:tpl.name,greeting:tpl.greeting.replaceAll('{business}',t.workspace.name),
+        answer:tpl.answer,provider:'LiveKit',model:'Gemini',active:true,version:0}),...draft}; // W2: draft = applied AI suggestion
     const kb=a.knowledge||[], rules=a.escalation||{keywords:[],on_unanswered:false}, rowsFor=[...kb,{},{}], tr=a.transfer;
-    panel('Agent settings',field('Agent name','name',a.name)+area('Opening line','greeting',a.greeting)+area('Fallback answer · used when no approved answer matches','answer',a.answer)+
+    panel('Agent settings',(a.draftNote||'')+(id?btn('Set up from your documents','sources:'+id,'',11):'')+field('Agent name','name',a.name)+area('Opening line','greeting',a.greeting)+area('Fallback answer · used when no approved answer matches','answer',a.answer)+
         sel('Provider preference','provider',providers,providers.indexOf(a.provider))+sel('LiveKit model','model',models,models.indexOf(a.model))+
         check('Active for campaigns','active',a.active)+
         '<h3>Approved answers</h3><p class="sub">Practice calls answer with the entry whose keywords the caller uses most. Up to 50.</p>'+
@@ -297,6 +297,72 @@ function editAgent(id,template=0){
             await refresh(1,'Agent saved');
         });
 }
+// --- W2 set up from documents ---
+const docs={agent:'',suggestion:null}, kinds={text:'Pasted text',file:'File',url:'Web page'};
+async function sourcesPanel(id=docs.agent){
+    docs.agent=id;
+    const r=await api(base()+'/agents/'+id+'/sources');
+    panel('Set up from your documents',info('Add your own material: brochures, fee sheets, FAQs, or a course catalog exported from your LMS as CSV or text. The agent can search it, and AI can draft the agent from it for you to check. Save any changes to the agent first.','blue')+
+        (r.sources.length?r.sources.map(s=>item(s.title,kinds[s.kind]+' · '+s.chars.toLocaleString('en-IN')+' characters',btn('<span class="sr">Delete '+esc(s.title)+'</span>','srcdel:'+s.id,'icon',12))).join(''):empty('No documents yet.'))+
+        `<p class="sub">${r.sources.length} of ${r.limit} documents</p><div class="actions">${btn('Add text or a file','srcadd','',11)}${r.fetch_urls?btn('Add a web page','srcurl','',11):''}${btn('Test what the agent finds','srcfind')}</div>`+
+        (r.drafting?btn('Draft with AI','srcdraft','primary'):'<button type="button" class="primary" disabled aria-describedby="draft-off">Draft with AI</button><p class="sub" id="draft-off">AI drafting is not set up on this server. Ask your operator to turn it on.</p>')+
+        btn('Back to agent settings','agent:'+id,'link'));
+}
+function sourceAdd(){
+    panel('Add text or a file',`<label>File · .txt, .md, .csv or .html, up to 200 KB<input name="file" type="file" accept=".txt,.md,.csv,.html,.htm,text/plain,text/markdown,text/csv,text/html"></label>
+        <label>Or paste text<textarea name="text" maxlength="204800"></textarea></label>
+        <label>Title · blank uses the file name<input name="title" maxlength="100"></label>`,'Add document',async(x,key)=>{
+        const file=x.file&&typeof x.file==='object'&&x.file.size?x.file:null, title=(x.title||'').trim()||file?.name.slice(0,100);
+        if(file&&file.size>204800)throw Error('A document can be up to 200 KB. Split it into parts.');
+        const text=file?await file.text():x.text||'';
+        if(!text.trim())throw Error('Choose a file or paste some text');
+        if(!title)throw Error('Give the pasted text a title');
+        await post('/agents/'+docs.agent+'/sources',{kind:file?'file':'text',title,text},key);
+        await sourcesPanel(); notify('Document added');
+    });
+}
+function sourceUrl(){
+    panel('Add a web page',info('Public https pages only. The page is read once now; add it again to pick up changes.')+
+        '<label>Web address<input name="url" type="url" required maxlength="2000" placeholder="https://www.example.test/courses"></label><label>Title · optional<input name="title" maxlength="100"></label>',
+        'Add page',async(x,key)=>{
+            await post('/agents/'+docs.agent+'/sources/url',{url:x.url.trim(),...(x.title?.trim()?{title:x.title.trim()}:{})},key);
+            await sourcesPanel(); notify('Web page added');
+        });
+}
+function sourceFind(q='',found){
+    panel('Test what the agent finds',`<label>A caller's question<input name="q" required maxlength="300" value="${esc(q)}"></label>`+
+        (found?found.length?found.map(r=>item(r.title,r.text,'')).join(''):empty('Nothing found. The agent would say a counsellor will confirm.'):'')+btn('Back to documents','srcback','link'),
+        'Search',async x=>sourceFind(x.q,(await api(base()+'/agents/'+docs.agent+'/sources/search?q='+encodeURIComponent(x.q))).results));
+}
+function sourceDelete(source){
+    panel('Delete document',info('The document and its search entries are removed. Answers already saved on the agent stay.','amber'),'Delete document',async()=>{
+        await api(base()+'/agents/'+docs.agent+'/sources/'+source,'DELETE');
+        await sourcesPanel(); notify('Document deleted');
+    });
+}
+async function sourceDraft(){
+    const r=await post('/agents/'+docs.agent+'/draft-from-sources'), s=docs.suggestion=r.suggestion;
+    const langs=Object.keys(s.greeting), profile=s.prompt_static||s.prompt_dynamic||s.facts.length;
+    panel(esc(r.notice),info('AI drafted this from your documents. It can be wrong: read each part and tick only what is correct. Nothing changes until you apply it and then save the agent.','amber')+
+        (r.truncated?info('Your documents are longer than the AI reads at once, so only the first part was used.','amber'):'')+
+        (langs.length?'<fieldset><legend>Opening line</legend>'+langs.map(l=>`<label><input type="radio" name="greet" value="${esc(l)}">${esc(l)}: ${esc(s.greeting[l])}</label>`).join('')+
+            '<label><input type="radio" name="greet" value="" checked>Keep the current opening line</label></fieldset>':'')+
+        (s.knowledge.length?'<fieldset><legend>Approved answers</legend>'+s.knowledge.map((e,i)=>check(`<span><b>${esc(e.question)}</b> ${esc(e.answer)}</span>`,'kb:'+i,false)).join('')+'</fieldset>':'')+
+        (profile?'<fieldset><legend>Live profile</legend>'+check('Prompt and facts','profile',false)+`<p class="sub">${esc(s.facts.length+' facts')}${s.prompt_static?' · prompt drafted':''}</p></fieldset>`:''),
+        'Apply',applyDraft);
+}
+async function applyDraft(x){
+    const s=docs.suggestion, kb=[...(by(t.agents,docs.agent)?.knowledge||[])], seen=new Set(kb.map(e=>e.question.toLowerCase()));
+    s.knowledge.forEach((e,i)=>{if(x['kb:'+i]&&kb.length<50&&!seen.has(e.question.toLowerCase())){seen.add(e.question.toLowerCase());kb.push({...e,id:''})}});
+    const draft={knowledge:kb,...(x.greet?{greeting:s.greeting[x.greet]}:{})};
+    if(x.profile&&!await applyDraftToProfile(s))draft.draftNote=info('The live profile editor is not available yet. Copy the prompt and facts below and keep them for it.','amber')+
+        `<label>Prompt and facts · AI suggestion, copy to keep<textarea readonly>${esc(profileText(s))}</textarea></label>`;
+    editAgent(docs.agent,0,draft); notify('Applied to the form. Check it, then save the agent.');
+}
+const profileText=s=>['Static prompt:',s.prompt_static,'','Per-call prompt:',s.prompt_dynamic,'','Facts:',...s.facts.map(f=>'- '+f)].join('\n');
+// Integration point for W1's profile draft (PUT .../agents/{id}/profile/draft). Resolve true once the prompt and facts are stored there.
+async function applyDraftToProfile(suggestion){return false}
+// --- end W2 ---
 const search=()=>'<div class="filter"><input id="search" aria-label="Search" placeholder="Search name, reference or status"></div>';
 function leads(){
     return head('Leads','Contact records and consent',btn('Add lead','lead','primary',11))+
@@ -756,6 +822,7 @@ const handlers={
     tasks:()=>panel('Follow-ups',tasksHTML(t.tasks)),campaign,batch,
     results:id=>panel('Campaign results',callRows(t.calls.filter(c=>c.campaign===id))),
     range:setRange,
+    sources:sourcesPanel,srcadd:sourceAdd,srcurl:sourceUrl,srcfind:()=>sourceFind(),srcback:()=>sourcesPanel(),srcdel:sourceDelete,srcdraft:sourceDraft, // W2
     rules,rule:editRule,delrule:deleteRule,chip,preview,resolve,draft,copy,tab:k=>{view.tab=k;view.shown=50;return loadInbox()},inboxmore:()=>{view.shown=Math.min(200,view.shown+50);return loadInbox()},job:id=>panel('Practice delivery',info('Simulate an acknowledgement or retryable failure. No message will leave the app.')+
         btn('Simulate delivery','deliver:'+id+':ok','primary')+btn('Simulate failure','deliver:'+id+':fail')),
     callreview:callReview,callresolve:callResolve,

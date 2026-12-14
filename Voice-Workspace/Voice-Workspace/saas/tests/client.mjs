@@ -29,8 +29,11 @@ try {
     let cookie='',form,listener;
     const jar={};  // like a browser: keep every cookie by name
     const elements={};
+    let fake=null;  // W2: (path,init) => a canned Response for the browser to see, or nothing
     const fetch=async(path,init)=>{
         assert(path.startsWith('/api/'));
+        const canned=fake?.(path,init);
+        if(canned)return canned;
         const reply=await http(origin+path,{...init,headers:{...init.headers,origin,cookie}});
         for(const c of reply.headers.getSetCookie()){const pair=c.split(';')[0];jar[pair.split('=')[0]]=pair}
         cookie=Object.values(jar).join('; ');
@@ -91,6 +94,45 @@ try {
     assert(el('box').innerHTML.includes('placeholder="+91••••••0777"') && el('box').innerHTML.includes('name="notransfer"') && el('box').innerHTML.includes('value="18"'));
     await send({...edited,transfer:'',tstart:'',tend:''});  // a blank number keeps the saved one
     assert.deepEqual(app.state().agents[0].transfer,{number:'+91••••••0777',announce:true,hours:null});
+    // W2: set up from documents. Drafting and web pages are off on this server.
+    const agentId=app.state().agents[0].id;
+    await click('agent:'+agentId);
+    await click('sources:'+agentId);
+    assert(el('box').innerHTML.includes('No documents yet') && el('box').innerHTML.includes('AI drafting is not set up') && !el('box').innerHTML.includes('srcurl'));
+    await click('srcadd');
+    await send({title:'',text:'Fees'});
+    assert.equal(el('toast').textContent,'Give the pasted text a title');
+    await send({title:'Brochure',text:'Sample Institute. Data Science batch starts 5 January. Fee 40000 rupees.'});
+    assert(el('box').innerHTML.includes('Brochure') && el('box').innerHTML.includes('1 of 20 documents'));
+    await click('srcfind');
+    await send({q:'When does the batch start?'});
+    assert(el('box').innerHTML.includes('5 January'));
+    await send({q:'zebra'});
+    assert(el('box').innerHTML.includes('Nothing found'));
+    // The AI draft, with a canned suggestion at the browser boundary: no model is called.
+    const suggestion={prompt_static:'You answer for Sample Institute.',prompt_dynamic:'Caller {{lead_name}}.',facts:['Batch starts 5 January.'],
+        greeting:{English:'Hello from Sample Institute.',Hindi:'नमस्ते, Sample Institute.'},
+        knowledge:[{question:'When does the batch start?',answer:'On 5 January.',keywords:['batch']},{question:'Skip me',answer:'No.',keywords:[]}]};
+    fake=(path,init)=>path.endsWith('/draft-from-sources')?new Response(JSON.stringify({suggestion,truncated:false,notice:'AI suggestion — check before using'})):
+        path.endsWith('/sources')&&init.method==='GET'?http(origin+path,{headers:{cookie}}).then(async r=>new Response(JSON.stringify({...await r.json(),drafting:true}))):null;
+    await click('srcback');
+    await click('srcdraft');
+    assert(el('box').innerHTML.includes('AI suggestion — check before using') && el('box').innerHTML.includes('name="kb:1"'));
+    await send({greet:'Hindi','kb:0':'on',profile:'on'});
+    fake=null;
+    const filled=el('box').innerHTML;
+    assert(filled.includes('Agent settings') && filled.includes('>नमस्ते, Sample Institute.</textarea>') && filled.includes('value="When does the batch start?"'));
+    assert(!filled.includes('Skip me') && filled.includes('The live profile editor is not available yet') && filled.includes('Per-call prompt:'));
+    assert.equal(app.state().agents[0].greeting,'Hello');  // nothing saved until the owner saves the form
+    await send({...edited,greeting:'नमस्ते, Sample Institute.',transfer:'',tstart:'',tend:'','q:1':'When does the batch start?','a:1':'On 5 January.','k:1':'batch'});
+    assert.deepEqual(app.state().agents[0].knowledge.map(e=>e.question),['Fees','When does the batch start?']);
+    assert.equal(app.state().agents[0].greeting,'नमस्ते, Sample Institute.');
+    await click('agent:'+agentId);
+    await click('sources:'+agentId);
+    await click('srcdel:'+el('box').innerHTML.match(/srcdel:([0-9a-f]{24})/)[1]);
+    await send({});
+    assert(el('box').innerHTML.includes('No documents yet'));
+    await click('close');
     await click('go:3');
     await click('lead');
     await send({name:'<Sample>',reference:'sample',voice:'on',whatsapp:'on',evidence:'Test form',note:''});
