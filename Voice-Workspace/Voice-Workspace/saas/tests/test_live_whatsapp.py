@@ -484,6 +484,20 @@ class Loop(LiveBase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(out.getvalue().count("error OperationalError"), 2)
 
+    def test_a_value_error_with_the_binding_intact_does_not_stop_the_loop(self):
+        calls = []
+
+        def tick(space):
+            calls.append(space)
+            if len(calls) == 2:
+                os.kill(os.getpid(), signal.SIGTERM)
+            raise ValueError("unexpected value")  # not a binding change: the adapter is still configured
+
+        with patch("whatsapp.run_whatsapp", side_effect=tick), patch("sys.stdout", new_callable=io.StringIO) as out:
+            whatsapp.loop(self.space, 0)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(out.getvalue().count("error ValueError"), 2)
+
     def test_exits_when_the_adapter_is_off(self):
         for env in ({"VOICE_WHATSAPP": "off"}, {"VOICE_WA_SPACE": "another"}):
             with patch.dict(os.environ, env), patch("whatsapp.run_whatsapp") as run, \

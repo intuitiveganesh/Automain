@@ -273,9 +273,13 @@ def loop(space, every):
         while not stop.is_set():
             try:
                 result = run_whatsapp(space)
-            except ValueError as exc:  # the binding changed under us
-                log(str(exc) + "; stopping.")
-                return
+            except ValueError as exc:
+                try:  # stop only if the binding really changed; any other ValueError is an error like the rest
+                    bound(space)
+                except ValueError:
+                    log(str(exc) + "; stopping.")
+                    return
+                result = "error " + type(exc).__name__
             except Exception as exc:  # e.g. the database is busy: try again next tick, log only the kind
                 result = "error " + type(exc).__name__
             if result != "idle":
