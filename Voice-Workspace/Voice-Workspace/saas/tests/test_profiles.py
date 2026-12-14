@@ -40,7 +40,8 @@ class Profiles(Base):
 class Validation(Profiles):
     def test_bad_slots_are_refused_and_allowed_slots_saved(self):
         prompt = self.opened()["draft"]["profile"]["prompt"]
-        for bad in ("Hello {{phone}}", "Hi {{ lead_name }}", "{{LEAD_NAME}}", "{{}}"):
+        for bad in ("Hello {{phone}}", "Hi {{ lead_name }}", "{{LEAD_NAME}}", "{{}}", "a {{\nphone\n}}", "{{phone\r\n}}",
+                    "{{lead_name\n}}", "{{{phone}}}"):
             r = self.save(prompt=prompt | {"dynamic": bad})
             self.assertEqual(r.status_code, 422, bad)
             self.assertIn("Unknown slot", r.json()["detail"])

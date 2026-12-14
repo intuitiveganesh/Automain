@@ -15,7 +15,7 @@ from core import PREFIX, Input, Label, Language, audit, member, now, once, one, 
 router = APIRouter()
 SCHEMA = "voice.profile/1"
 SLOTS = ("business", "language", "lead_name", "lead_reference", "programme", "call_script", "last_calls_summary")
-SLOT = re.compile(r"\{\{(.*?)\}\}")
+SLOT = re.compile(r"\{\{(.*?)\}\}", re.S)  # re.S: a slot split over lines is still a slot
 VOICE = "sarvam:bulbul-v2:anushka"
 LIMITS = {"max_seconds": 480, "wrap_up_seconds": 40, "silence_seconds": 7, "no_voice_seconds": 12, "reply_tokens": 160}
 Ident = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9:._-]{0,63}$")]
