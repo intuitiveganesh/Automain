@@ -1,0 +1,68 @@
+{
+  "id": "voiceStaffEmail1",
+  "name": "Voice: staff email",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "acdaf3d4-7d07-5883-b5fd-2926d397d96f",
+      "name": "From voice entry",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.VOICE_EMAIL_FROM }}",
+        "toEmail": "={{ $env.VOICE_STAFF_EMAIL }}",
+        "subject": "={{ 'Voice call ' + $json.outcome + ': ' + $json.lead_name + ' (' + $json.lead_reference + ')' }}",
+        "emailFormat": "text",
+        "text": "={{ ['Workspace: ' + $json.workspace_name, 'Lead: ' + $json.lead_name + ' (' + $json.lead_reference + ')', 'Outcome: ' + $json.outcome + ', ' + $json.language + ', ' + $json.call_seconds + ' s with ' + $json.agent_name, 'Call time: ' + $json.call_at, 'Next step: ' + ($json.next_step ? $json.next_step + ' by ' + $json.next_due : 'none'), $json.message ? 'Message: ' + $json.message : '', 'Action ' + $json.action_id].filter(Boolean).join('\\n') }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "917a0491-e3e2-5477-b92a-822dae2b9e3b",
+      "name": "Email staff",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        0
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "REPLACE_ME",
+          "name": "SMTP (voice staff mail)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "From voice entry": {
+      "main": [
+        [
+          {
+            "node": "Email staff",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": false
+  },
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
