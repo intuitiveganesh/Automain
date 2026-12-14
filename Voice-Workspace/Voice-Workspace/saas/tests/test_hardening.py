@@ -440,3 +440,18 @@ class WebhookLookalikes(Base):
         anon = self.client_for()
         statuses = {anon.put("/api/operator/webhook", json={}).status_code for _ in range(130)}
         self.assertIn(429, statuses)
+
+
+class OlderDatabase(unittest.TestCase):
+    def test_init_adds_the_failures_column_to_an_older_pending_table(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(core, "PATH", Path(tmp) / "old.db"):
+            with closing(sqlite3.connect(core.PATH)) as db:  # the table as the first hardening build made it
+                db.execute("CREATE TABLE mfa_pending(digest TEXT PRIMARY KEY, user TEXT, expires INTEGER NOT NULL)")
+                db.execute("INSERT INTO mfa_pending VALUES('d','u',1)")
+                db.commit()
+            core.init()
+            core.init()  # safe to run again
+            with closing(sqlite3.connect(core.PATH)) as db:
+                cols = [r[1] for r in db.execute("PRAGMA table_info(mfa_pending)")]
+                self.assertIn("failures", cols)
+                self.assertEqual(db.execute("SELECT failures FROM mfa_pending").fetchone()[0], 0)

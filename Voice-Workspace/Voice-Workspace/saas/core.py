@@ -51,6 +51,10 @@ def init():
         if db.execute("PRAGMA user_version").fetchone()[0] not in (0, 1):
             raise RuntimeError("Unsupported database version")
         db.executescript((ROOT / "schema.sql").read_text(encoding="utf-8"))
+        # Columns added to a table after it first shipped. CREATE TABLE IF NOT EXISTS cannot add them.
+        if "failures" not in {r[1] for r in db.execute("PRAGMA table_info(mfa_pending)")}:
+            db.execute("ALTER TABLE mfa_pending ADD COLUMN failures INTEGER NOT NULL DEFAULT 0")
+            db.commit()
 
 
 @contextmanager
