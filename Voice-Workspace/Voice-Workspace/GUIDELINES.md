@@ -70,7 +70,10 @@ How to build, test and ship changes to this platform. Read [ARCHITECTURE.md](ARC
 
 ## 8. Git and release
 
-- Feature branches merge into an `integration/*` branch, which fast-forwards `platform-baseline`; changes reach `main` only through a reviewed pull request merged by the owner.
+- **`dev` is the working branch.** Start every change from the latest `origin/dev` on its own branch (`feature/…`, `fix/…`, `docs/…`) and open a pull request **into `dev`**, never straight into `main`.
+- Large parallel work may first gather in an `integration/*` branch, which then goes to `dev` as one pull request.
+- `main` is the released code: it changes only through a reviewed pull request from `dev`, merged by the owner.
+- `platform-baseline` is the earlier staging branch (pull request #1 into `main`); new work does not target it.
 - Commit messages say what and why; end them with the agreed co-author line when an AI agent wrote the change.
 - Before any push: scan the diff for secrets, real phone numbers, real emails and risky files (`.env`, databases, keys, `.venv`).
 - The local dev login (`VOICE_DEV_LOGIN`) lives on a local branch only and is never pushed.
