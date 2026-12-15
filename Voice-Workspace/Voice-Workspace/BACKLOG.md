@@ -38,6 +38,7 @@ Legend · **Owner** = needs the business owner's decision before anything is bui
 | Infrastructure | Postgres for n8n; vendor accounts and keys (SIP, Sarvam, LLM, Meta, S3, SMTP, Razorpay live) | |
 | Product scope | College pack (fits the flowchart's Business A) | Offered |
 | Product scope | Agency / white-label layer (gap against competitors) | Not built |
+| Product scope | Native mobile app (iOS / Android). Cheapest route: wrap the existing web app with Capacitor; a separate native build costs far more | Not built. Today staff use the mobile web layout and "Add to home screen" |
 
 Confirmed on 15 December 2026, no change: at most 3 calls per number in 7 days, at least 4 hours apart, up to 10 protected staff numbers, low-balance alert at ₹500.
 
@@ -60,6 +61,8 @@ Confirmed on 15 December 2026, no change: at most 3 calls per number in 7 days, 
 | Make tool-call id uniqueness part of the replay key (`call_id` + `id`) | Today the Control Plane must send ids unique across calls |
 | Show the "waiting 4 hours" count in campaign reports | Only in the run reply today |
 | Count attempts from dial time instead of the last update time | Slightly stricter than needed today |
+| Mobile: push notifications for new follow-ups and escalations (web push first, works with "Add to home screen") | Staff on phones only see new work when they open the app |
+| Mobile: wording fixes for counts of one ("1 members", "1 calls", "measured on 1 calls", "0 of 1 calls") | Seen in the phone check, also on desktop |
 | Agent editor: reconcile prompt length limits (drafter 6,000/1,500 vs profile 8,000/2,000) | Drafts always fit; editor allows more |
 
 ## Platform and go-live hardening
@@ -72,8 +75,10 @@ Confirmed on 15 December 2026, no change: at most 3 calls per number in 7 days, 
 | Data retention jobs: recordings 90 days, call data 1 year | Policy in `/abc`, not automated in the app |
 | Deploy pipeline with the deploy gate (tests plus scored sim calls) | Described in `/abc`, not in this repo |
 | Monitoring and alerting beyond the in-app low-balance banner | No external alerting yet |
+| Host the app where staff phones can reach it (HTTPS, behind the TLS proxy) | The mobile layout only works on a phone that can reach the server; today it runs on one Mac |
+| Phone check on real devices (iOS Safari, Android Chrome) | Release 4 screens checked only in desktop Chromium at phone width |
 | Account recovery, role policies and performance review before any public exposure | From the original handoff |
 
 ## Done (for reference)
 
-Release 1–3: platform, voice engine, n8n, catalog and packs (including D2C), inbox, reports, hardening (2FA, sessions), do-not-contact, lead phones, live voice pilot, balance hold until result, inbound language detection, warm transfer, WhatsApp live, checkout links. Release 4: agent profiles, set up from documents, Control Plane bridge and tool gateway, calling rules and compliance outcomes, recordings, cost ledger, scorecard, balance alert and margin view, architecture and guidelines.
+Release 1–3: platform, voice engine, n8n, catalog and packs (including D2C), inbox, reports, hardening (2FA, sessions), do-not-contact, lead phones, live voice pilot, balance hold until result, inbound language detection, warm transfer, WhatsApp live, checkout links. Release 4: agent profiles, set up from documents, Control Plane bridge and tool gateway, calling rules and compliance outcomes, recordings, cost ledger, scorecard, balance alert and margin view, architecture and guidelines. Phone-width check (390 px) of the 12 release 4 screens and forms: no sideways overflow, no tap targets under 30 px.
