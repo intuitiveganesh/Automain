@@ -1,0 +1,130 @@
+- generic [ref=f1e3]:
+  - complementary [ref=f1e4]:
+    - generic [ref=f1e5]: Your Brand
+    - button "Sunrise Academy owner" [ref=f1e9] [cursor=pointer]:
+      - generic [ref=f1e13]:
+        - generic [ref=f1e14]: Sunrise Academy
+        - generic [ref=f1e15]: owner
+    - generic [ref=f1e18]:
+      - button "Overview" [ref=f1e19] [cursor=pointer]
+      - button "Inbox" [ref=f1e22] [cursor=pointer]
+      - button "AI agents" [ref=f1e25] [cursor=pointer]
+      - button "Calls" [ref=f1e28] [cursor=pointer]
+      - button "Leads" [ref=f1e31] [cursor=pointer]
+      - generic [ref=f1e34]: Operations
+      - button "Campaigns" [ref=f1e35] [cursor=pointer]
+      - button "Automations" [ref=f1e38] [cursor=pointer]
+      - button "Billing" [ref=f1e41] [cursor=pointer]
+      - generic [ref=f1e44]: Manage
+      - button "Settings" [ref=f1e45] [cursor=pointer]
+      - button "Platform admin" [ref=f1e48] [cursor=pointer]
+    - generic [ref=f1e52]:
+      - heading "Voice balance" [level=4] [ref=f1e53]
+      - heading "242:25 min" [level=2] [ref=f1e54]
+      - button "Manage plan" [ref=f1e55] [cursor=pointer]
+  - main [ref=f1e56]:
+    - generic [ref=f1e57]:
+      - generic [ref=f1e58]:
+        - generic [ref=f1e59]: Workspace
+        - generic [ref=f1e62]: Overview
+      - generic [ref=f1e63]:
+        - generic [ref=f1e64]: Pilot
+        - button "Refresh" [ref=f1e65] [cursor=pointer]
+        - button "DO" [ref=f1e66] [cursor=pointer]
+    - generic [ref=f1e67]:
+      - generic [ref=f1e68]:
+        - generic [ref=f1e69]:
+          - heading "Overview" [level=1] [ref=f1e70]
+          - paragraph [ref=f1e71]: Sunrise Academy · 1 active agents
+        - button "Test call" [ref=f1e72] [cursor=pointer]
+      - generic [ref=f1e75]:
+        - generic [ref=f1e76]:
+          - generic [ref=f1e77]: Calls
+          - generic [ref=f1e82]: "5"
+        - generic [ref=f1e83]:
+          - generic [ref=f1e84]: Bookings
+          - generic [ref=f1e89]: "1"
+        - generic [ref=f1e90]:
+          - generic [ref=f1e91]: Leads
+          - generic [ref=f1e96]: "4"
+        - generic [ref=f1e97]:
+          - generic [ref=f1e98]: Minutes left
+          - generic [ref=f1e103]: 242:25
+      - generic [ref=f1e104]:
+        - generic [ref=f1e105]:
+          - heading "Call activity" [level=2] [ref=f1e106]
+          - paragraph [ref=f1e107]: Last seven days · IST
+          - generic [ref=f1e108]:
+            - generic [ref=f1e109]:
+              - generic [ref=f1e110]: "8"
+              - generic [ref=f1e111]: "6"
+              - generic [ref=f1e112]: "4"
+              - generic [ref=f1e113]: "2"
+              - generic [ref=f1e114]: "0"
+            - generic [ref=f1e115]:
+              - generic [ref=f1e116]:
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "5 calls" [ref=f1e117]
+              - generic [ref=f1e118]:
+                - generic [ref=f1e119]: Tue
+                - generic [ref=f1e120]: Wed
+                - generic [ref=f1e121]: Thu
+                - generic [ref=f1e122]: Fri
+                - generic [ref=f1e123]: Sat
+                - generic [ref=f1e124]: Sun
+                - generic [ref=f1e125]: Mon
+        - generic [ref=f1e126]:
+          - generic [ref=f1e127]:
+            - heading "Follow-ups 3" [level=2] [ref=f1e128]:
+              - text: Follow-ups
+              - generic [ref=f1e129]: "3"
+            - button "Open inbox" [ref=f1e130] [cursor=pointer]
+          - button "Neha Rao Human handoff · Demo Owner 14 Dec, 8:37 pm" [ref=f1e131] [cursor=pointer]:
+            - generic [ref=f1e132]:
+              - text: Neha Rao
+              - generic [ref=f1e133]: Human handoff · Demo Owner
+            - generic [ref=f1e134]: 14 Dec, 8:37 pm
+          - button "Arjun Mehta Return the call · Demo Owner 14 Dec, 9:37 pm" [ref=f1e135] [cursor=pointer]:
+            - generic [ref=f1e136]:
+              - text: Arjun Mehta
+              - generic [ref=f1e137]: Return the call · Demo Owner
+            - generic [ref=f1e138]: 14 Dec, 9:37 pm
+          - button "Imran Shaikh Confirm visit · Demo Owner 14 Dec, 9:37 pm" [ref=f1e139] [cursor=pointer]:
+            - generic [ref=f1e140]:
+              - text: Imran Shaikh
+              - generic [ref=f1e141]: Confirm visit · Demo Owner
+            - generic [ref=f1e142]: 14 Dec, 9:37 pm
+      - generic [ref=f1e143]:
+        - generic [ref=f1e144]:
+          - heading "Recent calls" [level=2] [ref=f1e145]
+          - button "View all" [ref=f1e146] [cursor=pointer]
+        - button "Riya Kulkarni 14 Dec, 8:37 pm · Admissions counsellor · English · 1:31 Answered" [ref=f1e147] [cursor=pointer]:
+          - generic [ref=f1e148]:
+            - text: Riya Kulkarni
+            - generic [ref=f1e149]: 14 Dec, 8:37 pm · Admissions counsellor · English · 1:31
+          - generic [ref=f1e150]: Answered
+        - button "Imran Shaikh 14 Dec, 8:37 pm · Admissions counsellor · English · 1:31 Booked" [ref=f1e151] [cursor=pointer]:
+          - generic [ref=f1e152]:
+            - text: Imran Shaikh
+            - generic [ref=f1e153]: 14 Dec, 8:37 pm · Admissions counsellor · English · 1:31
+          - generic [ref=f1e154]: Booked
+        - button "Neha Rao 14 Dec, 8:37 pm · Admissions counsellor · English · 1:31 Escalated" [ref=f1e155] [cursor=pointer]:
+          - generic [ref=f1e156]:
+            - text: Neha Rao
+            - generic [ref=f1e157]: 14 Dec, 8:37 pm · Admissions counsellor · English · 1:31
+          - generic [ref=f1e158]: Escalated
+        - button "Arjun Mehta 14 Dec, 8:37 pm · Admissions counsellor · Hindi · 1:31 Callback" [ref=f1e159] [cursor=pointer]:
+          - generic [ref=f1e160]:
+            - text: Arjun Mehta
+            - generic [ref=f1e161]: 14 Dec, 8:37 pm · Admissions counsellor · Hindi · 1:31
+          - generic [ref=f1e162]: Callback
+        - button "Riya Kulkarni 14 Dec, 8:37 pm · Admissions counsellor · Marathi · 1:31 Answered" [ref=f1e163] [cursor=pointer]:
+          - generic [ref=f1e164]:
+            - text: Riya Kulkarni
+            - generic [ref=f1e165]: 14 Dec, 8:37 pm · Admissions counsellor · Marathi · 1:31
+          - generic [ref=f1e166]: Answered

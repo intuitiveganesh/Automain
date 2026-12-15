@@ -1,0 +1,136 @@
+- generic [ref=f3e3]:
+  - complementary [ref=f3e143]:
+    - generic [ref=f3e144]: Your Brand
+    - button "abc owner" [ref=f3e148] [cursor=pointer]:
+      - generic [ref=f3e152]:
+        - generic [ref=f3e153]: abc
+        - generic [ref=f3e154]: owner
+    - generic [ref=f3e157]:
+      - button "Overview" [ref=f3e158] [cursor=pointer]
+      - button "Inbox" [ref=f3e161] [cursor=pointer]
+      - button "AI agents" [ref=f3e164] [cursor=pointer]
+      - button "Calls" [ref=f3e167] [cursor=pointer]
+      - button "Leads" [ref=f3e170] [cursor=pointer]
+      - generic [ref=f3e173]: Operations
+      - button "Reports" [ref=f3e174] [cursor=pointer]
+      - button "Campaigns" [ref=f3e177] [cursor=pointer]
+      - button "Automations" [ref=f3e180] [cursor=pointer]
+      - button "Billing" [ref=f3e183] [cursor=pointer]
+      - generic [ref=f3e186]: Manage
+      - button "Settings" [ref=f3e187] [cursor=pointer]
+      - button "Platform admin" [ref=f3e190] [cursor=pointer]
+    - generic [ref=f3e194]:
+      - heading "Voice balance" [level=4] [ref=f3e195]
+      - heading "248:29 min" [level=2] [ref=f3e196]
+      - button "Manage plan" [ref=f3e197] [cursor=pointer]
+  - main [ref=f3e198]:
+    - generic [ref=f3e199]:
+      - generic [ref=f3e200]:
+        - generic [ref=f3e201]: Workspace
+        - generic [ref=f3e204]: Settings
+      - generic [ref=f3e205]:
+        - generic [ref=f3e206]: Pilot
+        - button "Refresh" [ref=f3e207] [cursor=pointer]
+        - button "DO" [ref=f3e208] [cursor=pointer]
+    - generic [ref=f3e209]:
+      - generic [ref=f3e211]:
+        - heading "Settings" [level=1] [ref=f3e212]
+        - paragraph [ref=f3e213]: Workspace and team
+      - generic [ref=f3e214]:
+        - generic [ref=f3e215]:
+          - heading "abc" [level=2] [ref=f3e216]
+          - paragraph [ref=f3e217]: Workspace ID · 959a516a4b01328082c7d605
+          - generic [ref=f3e218]:
+            - text: Timezone
+            - generic [ref=f3e219]: Asia/Kolkata
+          - generic [ref=f3e220]:
+            - text: Your role
+            - generic [ref=f3e221]: owner
+          - generic [ref=f3e222]:
+            - generic [ref=f3e223]:
+              - heading "Live WhatsApp" [level=4] [ref=f3e224]
+              - paragraph [ref=f3e225]: Off · practice delivery only. Set by the operator in the server environment.
+            - generic [ref=f3e226]: "Off"
+          - generic [ref=f3e227]:
+            - button "Switch business" [ref=f3e228] [cursor=pointer]
+            - button "Workspace controls" [ref=f3e229] [cursor=pointer]
+        - generic [ref=f3e230]:
+          - generic [ref=f3e231]:
+            - heading "Languages and outcomes" [level=2] [ref=f3e232]
+            - button "Edit" [ref=f3e233] [cursor=pointer]
+          - paragraph [ref=f3e234]: Industry · Real estate sales
+          - generic [ref=f3e235]:
+            - generic [ref=f3e236]: English
+            - generic [ref=f3e237]: Marathi
+            - generic [ref=f3e238]: Hindi
+          - generic [ref=f3e240]:
+            - heading "Live calling" [level=4] [ref=f3e241]
+            - paragraph [ref=f3e242]: Off · practice calls only
+          - generic [ref=f3e244]:
+            - heading "Campaign calling hours" [level=4] [ref=f3e245]
+            - paragraph [ref=f3e246]: 9:00–21:00 IST
+          - generic [ref=f3e248]:
+            - heading "Callback" [level=4] [ref=f3e249]
+            - paragraph [ref=f3e250]: Return the call · due in 1 h
+          - generic [ref=f3e252]:
+            - heading "Booked" [level=4] [ref=f3e253]
+            - paragraph [ref=f3e254]: Confirm visit · due in 1 h
+          - generic [ref=f3e256]:
+            - heading "Answered" [level=4] [ref=f3e257]
+            - paragraph [ref=f3e258]: No follow-up task
+          - generic [ref=f3e259]:
+            - generic [ref=f3e260]:
+              - heading "Escalated" [level=4] [ref=f3e261]
+              - paragraph [ref=f3e262]: Human handoff · due now
+            - generic [ref=f3e263]: Priority
+          - generic [ref=f3e265]:
+            - heading "Site visit" [level=4] [ref=f3e266]
+            - paragraph [ref=f3e267]: Confirm the site visit slot · due in 1 h
+          - generic [ref=f3e269]:
+            - heading "Quotation requested" [level=4] [ref=f3e270]
+            - paragraph [ref=f3e271]: Send the price sheet and payment plan · due in 2 h
+          - generic [ref=f3e273]:
+            - heading "Not interested" [level=4] [ref=f3e274]
+            - paragraph [ref=f3e275]: No follow-up task
+        - generic [ref=f3e276]:
+          - generic [ref=f3e277]:
+            - heading "Store web addresses" [level=2] [ref=f3e278]
+            - button "Edit" [ref=f3e279] [cursor=pointer]
+          - paragraph [ref=f3e280]: Checkout links can be saved and sent on WhatsApp only if they are https:// on one of these addresses or a subdomain of one. This keeps lookalike links away from your customers. An address also allows all its subdomains, so enter your own shop domain, never a shared platform domain that hosts other stores.
+          - generic [ref=f3e281]: None set · no checkout link can be saved
+        - generic [ref=f3e283]:
+          - generic [ref=f3e284]:
+            - heading "Security" [level=2] [ref=f3e285]
+            - generic [ref=f3e286]: Two-factor off
+          - paragraph [ref=f3e287]: Two-factor sign-in asks for a code from an authenticator app after your password.
+          - generic [ref=f3e288]: You operate this platform. Turn on two-factor sign-in to protect it.
+          - generic [ref=f3e289]:
+            - button "Turn on two-factor" [ref=f3e290] [cursor=pointer]
+            - button "Change password" [ref=f3e291] [cursor=pointer]
+            - button "Active sessions" [ref=f3e292] [cursor=pointer]
+        - generic [ref=f3e293]:
+          - generic [ref=f3e294]:
+            - heading "Members" [level=2] [ref=f3e295]
+            - button "Invite staff" [ref=f3e296] [cursor=pointer]
+          - generic [ref=f3e299]:
+            - generic [ref=f3e300]:
+              - heading "Demo Owner" [level=4] [ref=f3e301]
+              - paragraph [ref=f3e302]: owner
+            - generic [ref=f3e303]: DO
+      - generic [ref=f3e304]:
+        - heading "Recent activity" [level=2] [ref=f3e305]
+        - generic [ref=f3e306]:
+          - generic [ref=f3e307]:
+            - heading "practice.completed" [level=4] [ref=f3e308]
+            - paragraph [ref=f3e309]: 15 Dec, 1:00 am
+          - generic [ref=f3e310]: Demo Owner
+        - generic [ref=f3e311]:
+          - generic [ref=f3e312]:
+            - heading "agent.saved" [level=4] [ref=f3e313]
+            - paragraph [ref=f3e314]: 15 Dec, 12:59 am
+          - generic [ref=f3e315]: Demo Owner
+        - generic [ref=f3e316]:
+          - generic [ref=f3e317]:
+            - heading "workspace.created" [level=4] [ref=f3e318]
+            - paragraph [ref=f3e319]: 14 Dec, 7:23 pm
+          - generic [ref=f3e320]: Demo Owner

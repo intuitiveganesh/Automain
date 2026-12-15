@@ -1,0 +1,14 @@
+- generic [active] [ref=f2e1]:
+  - generic [ref=f2e9]:
+    - paragraph [ref=f2e10]: VOICE WORKSPACE
+    - heading "Every call becomes a follow-up" [level=1] [ref=f2e11]:
+      - generic [ref=f2e12]: Every
+      - generic [ref=f2e13]: call
+      - generic [ref=f2e14]: becomes
+      - generic [ref=f2e15]: a
+      - generic [ref=f2e16]: follow-up
+    - paragraph [ref=f2e17]: A walkthrough with sample data
+  - generic [ref=f2e18]:
+    - button "Pause" [ref=f2e19] [cursor=pointer]
+    - slider "Position" [ref=f2e20]: "0.01"
+    - generic [ref=f2e21]: 0.0 / 30.0 s

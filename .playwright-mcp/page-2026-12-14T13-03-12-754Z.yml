@@ -1,0 +1,84 @@
+- generic [ref=f7e3]:
+  - complementary [ref=f7e159]:
+    - generic [ref=f7e160]: Your Brand
+    - button "Demo Academy owner" [ref=f7e164] [cursor=pointer]:
+      - generic [ref=f7e168]:
+        - generic [ref=f7e169]: Demo Academy
+        - generic [ref=f7e170]: owner
+    - generic [ref=f7e173]:
+      - button "Overview" [ref=f7e174] [cursor=pointer]
+      - button "Inbox" [ref=f7e177] [cursor=pointer]
+      - button "AI agents" [ref=f7e180] [cursor=pointer]
+      - button "Calls" [ref=f7e183] [cursor=pointer]
+      - button "Leads" [ref=f7e186] [cursor=pointer]
+      - generic [ref=f7e189]: Operations
+      - button "Campaigns" [ref=f7e190] [cursor=pointer]
+      - button "Automations" [ref=f7e193] [cursor=pointer]
+      - button "Billing" [ref=f7e196] [cursor=pointer]
+      - generic [ref=f7e199]: Manage
+      - button "Settings" [ref=f7e200] [cursor=pointer]
+      - button "Platform admin" [ref=f7e203] [cursor=pointer]
+    - generic [ref=f7e207]:
+      - heading "Voice balance" [level=4] [ref=f7e208]
+      - heading "245:27 min" [level=2] [ref=f7e209]
+      - button "Manage plan" [ref=f7e210] [cursor=pointer]
+  - main [ref=f7e211]:
+    - generic [ref=f7e212]:
+      - generic [ref=f7e213]:
+        - generic [ref=f7e214]: Workspace
+        - generic [ref=f7e217]: Inbox
+      - generic [ref=f7e218]:
+        - generic [ref=f7e219]: Pilot
+        - button "Refresh" [ref=f7e220] [cursor=pointer]
+        - button "SO" [ref=f7e221] [cursor=pointer]
+    - generic [ref=f7e222]:
+      - generic [ref=f7e223]:
+        - generic [ref=f7e224]:
+          - heading "Inbox" [level=1] [ref=f7e225]
+          - paragraph [ref=f7e226]: Follow-ups from every call · due times in IST
+        - link "Export CSV" [ref=f7e227] [cursor=pointer]:
+          - /url: api/spaces/963c0818f23ffaac1f5bb98c/inbox.csv?state=open&priority=0
+      - generic [ref=f7e228]:
+        - button "Open 3" [ref=f7e229] [cursor=pointer]:
+          - text: Open
+          - generic [ref=f7e230]: "3"
+        - button "Priority 1" [ref=f7e231] [cursor=pointer]:
+          - text: Priority
+          - generic [ref=f7e232]: "1"
+        - button "Resolved 0" [ref=f7e233] [cursor=pointer]:
+          - text: Resolved
+          - generic [ref=f7e234]: "0"
+      - generic [ref=f7e235]:
+        - combobox "Owner" [ref=f7e236]:
+          - option "All owners" [selected]
+          - option "Sample Owner"
+        - combobox "Language" [ref=f7e237]:
+          - option "All languages" [selected]
+          - option "English"
+          - option "Marathi"
+          - option "Hindi"
+        - textbox "Search inbox" [ref=f7e238]:
+          - /placeholder: Search caller, reference or next step
+      - generic [ref=f7e240]:
+        - generic [ref=f7e241]:
+          - generic [ref=f7e242]:
+            - heading "Arjun Mehta" [level=4] [ref=f7e243]
+            - paragraph [ref=f7e244]: Escalated · Human handoff · Sample Owner · Due 14 Dec, 6:33 pm · Hindi
+          - generic [ref=f7e245]:
+            - generic [ref=f7e246]: Priority
+            - button "Open" [ref=f7e247] [cursor=pointer]
+            - button "Resolve" [ref=f7e248] [cursor=pointer]
+        - generic [ref=f7e249]:
+          - generic [ref=f7e250]:
+            - heading "Riya Kulkarni" [level=4] [ref=f7e251]
+            - paragraph [ref=f7e252]: Callback · Return the call · Sample Owner · Due 14 Dec, 7:33 pm · Marathi
+          - generic [ref=f7e253]:
+            - button "Open" [ref=f7e254] [cursor=pointer]
+            - button "Resolve" [ref=f7e255] [cursor=pointer]
+        - generic [ref=f7e256]:
+          - generic [ref=f7e257]:
+            - heading "Riya Kulkarni" [level=4] [ref=f7e258]
+            - paragraph [ref=f7e259]: Booked · Confirm visit · Sample Owner · Due 14 Dec, 7:33 pm · English
+          - generic [ref=f7e260]:
+            - button "Open" [ref=f7e261] [cursor=pointer]
+            - button "Resolve" [ref=f7e262] [cursor=pointer]

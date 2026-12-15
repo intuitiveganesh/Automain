@@ -1,0 +1,124 @@
+- generic [ref=e2]:
+  - generic [ref=e3]:
+    - complementary [ref=e146]:
+      - generic [ref=e147]: Your Brand
+      - button "abc owner" [ref=e151] [cursor=pointer]:
+        - generic [ref=e155]:
+          - generic [ref=e156]: abc
+          - generic [ref=e157]: owner
+      - generic [ref=e160]:
+        - button "Overview" [ref=e161] [cursor=pointer]
+        - button "Inbox" [ref=e164] [cursor=pointer]
+        - button "AI agents" [ref=e167] [cursor=pointer]
+        - button "Calls" [ref=e170] [cursor=pointer]
+        - button "Leads" [ref=e173] [cursor=pointer]
+        - generic [ref=e176]: Operations
+        - button "Reports" [ref=e177] [cursor=pointer]
+        - button "Campaigns" [ref=e180] [cursor=pointer]
+        - button "Automations" [ref=e183] [cursor=pointer]
+        - button "Billing" [ref=e186] [cursor=pointer]
+        - generic [ref=e189]: Manage
+        - button "Settings" [ref=e190] [cursor=pointer]
+        - button "Platform admin" [ref=e193] [cursor=pointer]
+      - generic [ref=e197]:
+        - heading "Voice balance" [level=4] [ref=e198]
+        - heading "250:00 min" [level=2] [ref=e199]
+        - button "Manage plan" [ref=e200] [cursor=pointer]
+    - main [ref=e201]:
+      - generic [ref=e202]:
+        - generic [ref=e203]:
+          - generic [ref=e204]: Workspace
+          - generic [ref=e207]: AI agents
+        - generic [ref=e208]:
+          - generic [ref=e209]: Pilot
+          - button "Refresh" [ref=e210] [cursor=pointer]
+          - button "DO" [ref=e211] [cursor=pointer]
+      - generic [ref=e212]:
+        - generic [ref=e213]:
+          - generic [ref=e214]:
+            - heading "AI agents" [level=1] [ref=e215]
+            - paragraph [ref=e216]: Customise the practice transcript and routing preferences.
+          - button "New agent" [ref=e217] [cursor=pointer]
+        - generic [ref=e221]:
+          - generic [ref=e222]: active
+          - heading "Property advisor" [level=2] [ref=e227]
+          - paragraph [ref=e228]: Revision 1 · LiveKit
+          - generic [ref=e229]: Hello, I am the AI assistant at the abc property desk. Are you looking to buy or rent?
+          - generic [ref=e230]:
+            - button "Configure" [ref=e231] [cursor=pointer]
+            - button "Test call" [ref=e232] [cursor=pointer]
+        - generic [ref=e235]: All calls are scripted practice. Provider choices are saved as preferences. The sandbox bridge uses the draft profile configured on the server.
+  - dialog "Agent settings" [ref=e238]:
+    - generic [ref=e239]:
+      - heading "Agent settings" [level=2] [ref=e240]
+      - button "Close" [active] [ref=e241] [cursor=pointer]
+    - generic [ref=e245]:
+      - generic [ref=e246]:
+        - text: Agent name
+        - textbox "Agent name" [required] [ref=e247]: Property advisor
+      - generic [ref=e248]:
+        - text: Opening line
+        - textbox "Opening line" [required] [ref=e249]: Hello, I am the AI assistant at the abc property desk. Are you looking to buy or rent?
+      - generic [ref=e250]:
+        - text: Fallback answer · used when no approved answer matches
+        - textbox "Fallback answer · used when no approved answer matches" [required] [ref=e251]: Thank you. Our sales team can share details whenever you need them.
+      - generic [ref=e252]:
+        - text: Provider preference
+        - combobox "Provider preference" [ref=e253]:
+          - option "LiveKit" [selected]
+          - option "Bolna"
+          - option "OmniDimension"
+      - generic [ref=e254]:
+        - text: LiveKit model
+        - combobox "LiveKit model" [ref=e255]:
+          - option "Gemini" [selected]
+          - option "OpenAI"
+      - generic [ref=e256]:
+        - checkbox "Active for campaigns" [checked] [ref=e257]
+        - text: Active for campaigns
+      - heading "Approved answers" [level=3] [ref=e258]
+      - paragraph [ref=e259]: Practice calls answer with the entry whose keywords the caller uses most. Up to 50.
+      - group "New answer" [ref=e260]:
+        - generic [ref=e262]:
+          - text: Question
+          - textbox "Question" [ref=e263]
+        - generic [ref=e264]:
+          - text: Answer
+          - textbox "Answer" [ref=e265]
+        - generic [ref=e266]:
+          - text: Keywords · comma separated
+          - textbox "Keywords · comma separated" [ref=e267]
+      - group "New answer" [ref=e268]:
+        - generic [ref=e270]:
+          - text: Question
+          - textbox "Question" [ref=e271]
+        - generic [ref=e272]:
+          - text: Answer
+          - textbox "Answer" [ref=e273]
+        - generic [ref=e274]:
+          - text: Keywords · comma separated
+          - textbox "Keywords · comma separated" [ref=e275]
+      - heading "Hand over to a person" [level=3] [ref=e276]
+      - generic [ref=e277]:
+        - text: Escalation keywords · comma separated
+        - textbox "Escalation keywords · comma separated" [ref=e278]
+      - generic [ref=e279]:
+        - checkbox "Escalate when no approved answer matches" [ref=e280]
+        - text: Escalate when no approved answer matches
+      - heading "Live transfer to staff" [level=3] [ref=e281]
+      - paragraph [ref=e282]: Live calls only. When a call is handed to a person inside these hours, the assistant says it is connecting the caller and rings this number; if nobody answers, it promises a call back. Practice calls never transfer.
+      - generic [ref=e283]:
+        - text: Staff number · international format, e.g. +91 98765 43210
+        - textbox "Staff number · international format, e.g. +91 98765 43210" [ref=e284]:
+          - /placeholder: No number saved
+      - generic [ref=e285]:
+        - generic [ref=e286]:
+          - text: From hour · IST, blank for calling hours
+          - spinbutton "From hour · IST, blank for calling hours" [ref=e287]
+        - generic [ref=e288]:
+          - text: Until hour · IST
+          - spinbutton "Until hour · IST" [ref=e289]
+      - generic [ref=e290]:
+        - checkbox "Brief the staff member with a short summary before connecting" [checked] [ref=e291]
+        - text: Brief the staff member with a short summary before connecting
+      - button "Save agent" [ref=e292] [cursor=pointer]

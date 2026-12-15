@@ -1,0 +1,100 @@
+- generic [ref=f2e3]:
+  - complementary [ref=f2e4]:
+    - generic [ref=f2e5]: Your Brand
+    - button "abc owner" [active] [ref=f2e9] [cursor=pointer]:
+      - generic [ref=f2e13]:
+        - generic [ref=f2e14]: abc
+        - generic [ref=f2e15]: owner
+    - generic [ref=f2e18]:
+      - button "Overview" [ref=f2e19] [cursor=pointer]
+      - button "Inbox" [ref=f2e22] [cursor=pointer]
+      - button "AI agents" [ref=f2e25] [cursor=pointer]
+      - button "Calls" [ref=f2e28] [cursor=pointer]
+      - button "Leads" [ref=f2e31] [cursor=pointer]
+      - generic [ref=f2e34]: Operations
+      - button "Reports" [ref=f2e35] [cursor=pointer]
+      - button "Campaigns" [ref=f2e38] [cursor=pointer]
+      - button "Automations" [ref=f2e41] [cursor=pointer]
+      - button "Billing" [ref=f2e44] [cursor=pointer]
+      - generic [ref=f2e47]: Manage
+      - button "Settings" [ref=f2e48] [cursor=pointer]
+      - button "Platform admin" [ref=f2e51] [cursor=pointer]
+    - generic [ref=f2e55]:
+      - heading "Voice balance" [level=4] [ref=f2e56]
+      - heading "250:00 min" [level=2] [ref=f2e57]
+      - button "Manage plan" [ref=f2e58] [cursor=pointer]
+  - main [ref=f2e59]:
+    - generic [ref=f2e60]:
+      - generic [ref=f2e61]:
+        - generic [ref=f2e62]: Workspace
+        - generic [ref=f2e65]: Overview
+      - generic [ref=f2e66]:
+        - generic [ref=f2e67]: Pilot
+        - button "Refresh" [ref=f2e68] [cursor=pointer]
+        - button "DO" [ref=f2e69] [cursor=pointer]
+    - generic [ref=f2e70]:
+      - generic [ref=f2e71]:
+        - generic [ref=f2e72]:
+          - heading "Overview" [level=1] [ref=f2e73]
+          - paragraph [ref=f2e74]: abc · 1 active agents
+        - button "Test call" [ref=f2e75] [cursor=pointer]
+      - generic [ref=f2e78]:
+        - heading "Run your first practice call" [level=2] [ref=f2e79]
+        - paragraph [ref=f2e80]: Review your agent, add a sample contact and see how a call becomes a follow-up task.
+        - generic [ref=f2e81]:
+          - button "1 · Review agent" [ref=f2e82] [cursor=pointer]
+          - button "2 · Add lead" [ref=f2e83] [cursor=pointer]
+          - button "3 · Test call" [ref=f2e84] [cursor=pointer]
+      - generic [ref=f2e85]:
+        - generic [ref=f2e86]:
+          - generic [ref=f2e87]: Calls
+          - generic [ref=f2e92]: "0"
+        - generic [ref=f2e93]:
+          - generic [ref=f2e94]: Bookings
+          - generic [ref=f2e99]: "0"
+        - generic [ref=f2e100]:
+          - generic [ref=f2e101]: Leads
+          - generic [ref=f2e106]: "3"
+        - generic [ref=f2e107]:
+          - generic [ref=f2e108]: Minutes left
+          - generic [ref=f2e113]: 250:00
+      - generic [ref=f2e114]:
+        - generic [ref=f2e115]:
+          - heading "Call activity" [level=2] [ref=f2e116]
+          - paragraph [ref=f2e117]: Last seven days · IST
+          - generic [ref=f2e118]:
+            - generic [ref=f2e119]:
+              - generic [ref=f2e120]: "4"
+              - generic [ref=f2e121]: "3"
+              - generic [ref=f2e122]: "2"
+              - generic [ref=f2e123]: "1"
+              - generic [ref=f2e124]: "0"
+            - generic [ref=f2e125]:
+              - generic [ref=f2e126]:
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "0 calls"
+              - generic [ref=f2e127]:
+                - generic [ref=f2e128]: Wed
+                - generic [ref=f2e129]: Thu
+                - generic [ref=f2e130]: Fri
+                - generic [ref=f2e131]: Sat
+                - generic [ref=f2e132]: Sun
+                - generic [ref=f2e133]: Mon
+                - generic [ref=f2e134]: Tue
+        - generic [ref=f2e135]:
+          - generic [ref=f2e136]:
+            - heading "Follow-ups 0" [level=2] [ref=f2e137]:
+              - text: Follow-ups
+              - generic [ref=f2e138]: "0"
+            - button "Open inbox" [ref=f2e139] [cursor=pointer]
+          - generic [ref=f2e140]: No follow-ups here yet.
+      - generic [ref=f2e141]:
+        - generic [ref=f2e142]:
+          - heading "Recent calls" [level=2] [ref=f2e143]
+          - button "View all" [ref=f2e144] [cursor=pointer]
+        - generic [ref=f2e145]: No calls to show.

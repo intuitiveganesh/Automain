@@ -1,0 +1,16 @@
+- generic [ref=e5]:
+  - generic [ref=e6]: Your Brand
+  - generic [ref=e10]:
+    - heading "Welcome back" [level=1] [ref=e11]
+    - paragraph [ref=e12]: Sign in to your voice workspace.
+  - generic [ref=e13]:
+    - generic [ref=e14]:
+      - text: Email
+      - textbox "Email" [required] [ref=e15]
+    - generic [ref=e16]:
+      - text: Password
+      - textbox "Password" [required] [ref=e17]:
+        - /placeholder: At least 12 characters
+    - button "Sign in" [ref=e18] [cursor=pointer]
+  - button "Create an account" [ref=e19] [cursor=pointer]
+  - paragraph [ref=e20]: Pilot environment · Use sample contacts. Calls and payment flows are for testing.

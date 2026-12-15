@@ -1,0 +1,120 @@
+- generic [ref=f7e3]:
+  - complementary [ref=f7e4]:
+    - generic [ref=f7e5]: Your Brand
+    - button "Demo Academy owner" [ref=f7e9] [cursor=pointer]:
+      - generic [ref=f7e13]:
+        - generic [ref=f7e14]: Demo Academy
+        - generic [ref=f7e15]: owner
+    - generic [ref=f7e18]:
+      - button "Overview" [ref=f7e19] [cursor=pointer]
+      - button "Inbox" [ref=f7e22] [cursor=pointer]
+      - button "AI agents" [ref=f7e25] [cursor=pointer]
+      - button "Calls" [ref=f7e28] [cursor=pointer]
+      - button "Leads" [ref=f7e31] [cursor=pointer]
+      - generic [ref=f7e34]: Operations
+      - button "Campaigns" [ref=f7e35] [cursor=pointer]
+      - button "Automations" [ref=f7e38] [cursor=pointer]
+      - button "Billing" [ref=f7e41] [cursor=pointer]
+      - generic [ref=f7e44]: Manage
+      - button "Settings" [ref=f7e45] [cursor=pointer]
+      - button "Platform admin" [ref=f7e48] [cursor=pointer]
+    - generic [ref=f7e52]:
+      - heading "Voice balance" [level=4] [ref=f7e53]
+      - heading "245:27 min" [level=2] [ref=f7e54]
+      - button "Manage plan" [ref=f7e55] [cursor=pointer]
+  - main [ref=f7e56]:
+    - generic [ref=f7e57]:
+      - generic [ref=f7e58]:
+        - generic [ref=f7e59]: Workspace
+        - generic [ref=f7e62]: Overview
+      - generic [ref=f7e63]:
+        - generic [ref=f7e64]: Pilot
+        - button "Refresh" [ref=f7e65] [cursor=pointer]
+        - button "SO" [ref=f7e66] [cursor=pointer]
+    - generic [ref=f7e67]:
+      - generic [ref=f7e68]:
+        - generic [ref=f7e69]:
+          - heading "Overview" [level=1] [ref=f7e70]
+          - paragraph [ref=f7e71]: Demo Academy · 1 active agents
+        - button "Test call" [ref=f7e72] [cursor=pointer]
+      - generic [ref=f7e75]:
+        - generic [ref=f7e76]:
+          - generic [ref=f7e77]: Calls
+          - generic [ref=f7e82]: "3"
+        - generic [ref=f7e83]:
+          - generic [ref=f7e84]: Bookings
+          - generic [ref=f7e89]: "1"
+        - generic [ref=f7e90]:
+          - generic [ref=f7e91]: Leads
+          - generic [ref=f7e96]: "2"
+        - generic [ref=f7e97]:
+          - generic [ref=f7e98]: Minutes left
+          - generic [ref=f7e103]: 245:27
+      - generic [ref=f7e104]:
+        - generic [ref=f7e105]:
+          - heading "Call activity" [level=2] [ref=f7e106]
+          - paragraph [ref=f7e107]: Last seven days · IST
+          - generic [ref=f7e108]:
+            - generic [ref=f7e109]:
+              - generic [ref=f7e110]: "4"
+              - generic [ref=f7e111]: "3"
+              - generic [ref=f7e112]: "2"
+              - generic [ref=f7e113]: "1"
+              - generic [ref=f7e114]: "0"
+            - generic [ref=f7e115]:
+              - generic [ref=f7e116]:
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "3 calls" [ref=f7e117]
+              - generic [ref=f7e118]:
+                - generic [ref=f7e119]: Tue
+                - generic [ref=f7e120]: Wed
+                - generic [ref=f7e121]: Thu
+                - generic [ref=f7e122]: Fri
+                - generic [ref=f7e123]: Sat
+                - generic [ref=f7e124]: Sun
+                - generic [ref=f7e125]: Mon
+        - generic [ref=f7e126]:
+          - generic [ref=f7e127]:
+            - heading "Follow-ups 3" [level=2] [ref=f7e128]:
+              - text: Follow-ups
+              - generic [ref=f7e129]: "3"
+            - button "Open inbox" [ref=f7e130] [cursor=pointer]
+          - button "Arjun Mehta Human handoff · Sample Owner 14 Dec, 6:33 pm" [ref=f7e131] [cursor=pointer]:
+            - generic [ref=f7e132]:
+              - text: Arjun Mehta
+              - generic [ref=f7e133]: Human handoff · Sample Owner
+            - generic [ref=f7e134]: 14 Dec, 6:33 pm
+          - button "Riya Kulkarni Return the call · Sample Owner 14 Dec, 7:33 pm" [ref=f7e135] [cursor=pointer]:
+            - generic [ref=f7e136]:
+              - text: Riya Kulkarni
+              - generic [ref=f7e137]: Return the call · Sample Owner
+            - generic [ref=f7e138]: 14 Dec, 7:33 pm
+          - button "Riya Kulkarni Confirm visit · Sample Owner 14 Dec, 7:33 pm" [ref=f7e139] [cursor=pointer]:
+            - generic [ref=f7e140]:
+              - text: Riya Kulkarni
+              - generic [ref=f7e141]: Confirm visit · Sample Owner
+            - generic [ref=f7e142]: 14 Dec, 7:33 pm
+      - generic [ref=f7e143]:
+        - generic [ref=f7e144]:
+          - heading "Recent calls" [level=2] [ref=f7e145]
+          - button "View all" [ref=f7e146] [cursor=pointer]
+        - button "Riya Kulkarni 14 Dec, 6:33 pm · Admissions counsellor · English · 1:31 Booked" [ref=f7e147] [cursor=pointer]:
+          - generic [ref=f7e148]:
+            - text: Riya Kulkarni
+            - generic [ref=f7e149]: 14 Dec, 6:33 pm · Admissions counsellor · English · 1:31
+          - generic [ref=f7e150]: Booked
+        - button "Arjun Mehta 14 Dec, 6:33 pm · Admissions counsellor · Hindi · 1:31 Escalated" [ref=f7e151] [cursor=pointer]:
+          - generic [ref=f7e152]:
+            - text: Arjun Mehta
+            - generic [ref=f7e153]: 14 Dec, 6:33 pm · Admissions counsellor · Hindi · 1:31
+          - generic [ref=f7e154]: Escalated
+        - button "Riya Kulkarni 14 Dec, 6:33 pm · Admissions counsellor · Marathi · 1:31 Callback" [ref=f7e155] [cursor=pointer]:
+          - generic [ref=f7e156]:
+            - text: Riya Kulkarni
+            - generic [ref=f7e157]: 14 Dec, 6:33 pm · Admissions counsellor · Marathi · 1:31
+          - generic [ref=f7e158]: Callback

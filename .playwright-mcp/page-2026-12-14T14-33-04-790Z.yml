@@ -1,0 +1,102 @@
+- generic [ref=f23e3]:
+  - complementary [ref=f23e4]:
+    - generic [ref=f23e5]: Your Brand
+    - button "Sunrise Academy owner" [ref=f23e9] [cursor=pointer]:
+      - generic [ref=f23e13]:
+        - generic [ref=f23e14]: Sunrise Academy
+        - generic [ref=f23e15]: owner
+    - generic [ref=f23e18]:
+      - button "Overview" [ref=f23e19] [cursor=pointer]
+      - button "Inbox" [ref=f23e22] [cursor=pointer]
+      - button "AI agents" [ref=f23e25] [cursor=pointer]
+      - button "Calls" [ref=f23e28] [cursor=pointer]
+      - button "Leads" [ref=f23e31] [cursor=pointer]
+      - generic [ref=f23e34]: Operations
+      - button "Campaigns" [ref=f23e35] [cursor=pointer]
+      - button "Automations" [ref=f23e38] [cursor=pointer]
+      - button "Billing" [ref=f23e41] [cursor=pointer]
+      - generic [ref=f23e44]: Manage
+      - button "Settings" [ref=f23e45] [cursor=pointer]
+      - button "Platform admin" [ref=f23e48] [cursor=pointer]
+    - generic [ref=f23e52]:
+      - heading "Voice balance" [level=4] [ref=f23e53]
+      - heading "100:00 min" [level=2] [ref=f23e54]
+      - button "Manage plan" [ref=f23e55] [cursor=pointer]
+  - main [ref=f23e56]:
+    - generic [ref=f23e57]:
+      - generic [ref=f23e58]:
+        - generic [ref=f23e59]: Workspace
+        - generic [ref=f23e62]: Settings
+      - generic [ref=f23e63]:
+        - generic [ref=f23e64]: Pilot
+        - button "Refresh" [ref=f23e65] [cursor=pointer]
+        - button "AO" [ref=f23e66] [cursor=pointer]
+    - generic [ref=f23e67]:
+      - generic [ref=f23e69]:
+        - heading "Settings" [level=1] [ref=f23e70]
+        - paragraph [ref=f23e71]: Workspace and team
+      - generic [ref=f23e72]:
+        - generic [ref=f23e73]:
+          - heading "Sunrise Academy" [level=2] [ref=f23e74]
+          - paragraph [ref=f23e75]: Workspace ID · 40e98a05e8bc079624167383
+          - generic [ref=f23e76]:
+            - text: Timezone
+            - generic [ref=f23e77]: Asia/Kolkata
+          - generic [ref=f23e78]:
+            - text: Your role
+            - generic [ref=f23e79]: owner
+          - generic [ref=f23e80]:
+            - button "Switch business" [ref=f23e81] [cursor=pointer]
+            - button "Workspace controls" [ref=f23e82] [cursor=pointer]
+        - generic [ref=f23e83]:
+          - generic [ref=f23e84]:
+            - heading "Languages and outcomes" [level=2] [ref=f23e85]
+            - button "Edit" [ref=f23e86] [cursor=pointer]
+          - paragraph [ref=f23e87]: Industry · General
+          - generic [ref=f23e88]:
+            - generic [ref=f23e89]: English
+            - generic [ref=f23e90]: Marathi
+            - generic [ref=f23e91]: Hindi
+          - generic [ref=f23e93]:
+            - heading "Campaign calling hours" [level=4] [ref=f23e94]
+            - paragraph [ref=f23e95]: 9:00–21:00 IST
+          - generic [ref=f23e97]:
+            - heading "Callback" [level=4] [ref=f23e98]
+            - paragraph [ref=f23e99]: Return the call · due in 1 h
+          - generic [ref=f23e101]:
+            - heading "Booked" [level=4] [ref=f23e102]
+            - paragraph [ref=f23e103]: Confirm visit · due in 1 h
+          - generic [ref=f23e105]:
+            - heading "Answered" [level=4] [ref=f23e106]
+            - paragraph [ref=f23e107]: No follow-up task
+          - generic [ref=f23e108]:
+            - generic [ref=f23e109]:
+              - heading "Escalated" [level=4] [ref=f23e110]
+              - paragraph [ref=f23e111]: Human handoff · due now
+            - generic [ref=f23e112]: Priority
+        - generic [ref=f23e113]:
+          - generic [ref=f23e114]:
+            - heading "Security" [level=2] [ref=f23e115]
+            - generic [ref=f23e116]: Two-factor off
+          - paragraph [ref=f23e117]: Two-factor sign-in asks for a code from an authenticator app after your password.
+          - generic [ref=f23e118]: You operate this platform. Turn on two-factor sign-in to protect it.
+          - generic [ref=f23e119]:
+            - button "Turn on two-factor" [ref=f23e120] [cursor=pointer]
+            - button "Change password" [ref=f23e121] [cursor=pointer]
+            - button "Active sessions" [ref=f23e122] [cursor=pointer]
+        - generic [ref=f23e123]:
+          - generic [ref=f23e124]:
+            - heading "Members" [level=2] [ref=f23e125]
+            - button "Invite staff" [ref=f23e126] [cursor=pointer]
+          - generic [ref=f23e129]:
+            - generic [ref=f23e130]:
+              - heading "Asha Owner" [level=4] [ref=f23e131]
+              - paragraph [ref=f23e132]: owner
+            - generic [ref=f23e133]: AO
+      - generic [ref=f23e134]:
+        - heading "Recent activity" [level=2] [ref=f23e135]
+        - generic [ref=f23e136]:
+          - generic [ref=f23e137]:
+            - heading "workspace.created" [level=4] [ref=f23e138]
+            - paragraph [ref=f23e139]: 14 Dec, 8:03 pm
+          - generic [ref=f23e140]: Asha Owner

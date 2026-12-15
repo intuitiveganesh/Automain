@@ -1,0 +1,14 @@
+- generic [ref=f26e5]:
+  - generic [ref=f26e6]: Your Brand
+  - generic [ref=f26e10]:
+    - heading "Choose a new password" [level=1] [ref=f26e11]
+    - paragraph [ref=f26e12]: At least 12 characters. Every device signed in to this account will be signed out.
+  - generic [ref=f26e13]:
+    - generic [ref=f26e14]:
+      - text: New password
+      - textbox "New password" [required] [ref=f26e15]
+    - generic [ref=f26e16]:
+      - text: Repeat new password
+      - textbox "Repeat new password" [required] [ref=f26e17]
+    - button "Set password" [ref=f26e18] [cursor=pointer]
+  - button "Back to sign in" [ref=f26e19] [cursor=pointer]

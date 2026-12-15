@@ -1,0 +1,27 @@
+- generic [ref=f1e2]:
+  - generic [ref=f1e5]:
+    - generic [ref=f1e6]: Your Brand
+    - heading "Set up your workspace" [level=1] [ref=f1e10]
+    - paragraph [ref=f1e11]: Choose a business name and a trial plan. You can invite staff after setup.
+    - button "Create workspace" [ref=f1e12] [cursor=pointer]
+    - button "Join with invitation" [ref=f1e15] [cursor=pointer]
+    - button "Sign out" [ref=f1e16] [cursor=pointer]
+  - dialog "Business setup" [ref=f1e18]:
+    - generic [ref=f1e19]:
+      - heading "Business setup" [level=2] [ref=f1e20]
+      - button "Close" [active] [ref=f1e21] [cursor=pointer]
+    - generic [ref=f1e25]:
+      - generic [ref=f1e26]:
+        - text: Business name
+        - textbox "Business name" [required] [ref=f1e27]
+      - generic [ref=f1e28]:
+        - text: Industry
+        - combobox "Industry" [ref=f1e29]:
+          - option "General" [selected]
+      - generic [ref=f1e30]:
+        - text: Trial plan
+        - combobox "Trial plan" [ref=f1e31]:
+          - option "Reception · 100 min"
+          - option "Admissions · 250 min" [selected]
+      - generic [ref=f1e32]: 30 days of practice minutes. You’ll start with one editable agent. No payment required.
+      - button "Create workspace" [ref=f1e33] [cursor=pointer]
