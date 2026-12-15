@@ -42,4 +42,4 @@ See [saas/README.md](saas/README.md) for macOS, Linux, Docker, API contracts, st
 
 ## Continue development
 
-Open the extracted root in an approved editor. Start with [DEVELOPER-HANDOFF.md](DEVELOPER-HANDOFF.md). This export has no Git history or upstream connection. Do not copy personal credentials, live databases or customer information into this project. Use a device and coding account authorized for this work.
+Open the extracted root in an approved editor. Start with [ARCHITECTURE.md](ARCHITECTURE.md), [GUIDELINES.md](GUIDELINES.md) and [DEVELOPER-HANDOFF.md](DEVELOPER-HANDOFF.md). The code lives in the GitHub repository; changes reach `main` only through a reviewed pull request. Do not copy personal credentials, live databases or customer information into this project. Use a device and coding account authorized for this work.

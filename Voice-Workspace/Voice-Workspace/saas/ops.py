@@ -1,4 +1,4 @@
-"""Recordings, cost ledger, scorecard and provider balance alert (W5). Contract: ARCHITECTURE-R4.md, Ops.
+"""Recordings, cost ledger, scorecard and provider balance alert (W5). Contract: ARCHITECTURE.md, Ops.
 
 Money is integers only: rates in millipaise per unit (operator-set, no defaults), balances in paise.
 LLM tokens are priced per 1,000 tokens (one token costs well under 1 millipaise); each such line's cost is

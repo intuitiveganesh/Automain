@@ -1,4 +1,4 @@
-"""Calling rules and compliance outcomes (W4), enforced in code. See ARCHITECTURE-R4.md.
+"""Calling rules and compliance outcomes (W4), enforced in code. See ARCHITECTURE.md.
 
 Protected numbers: owner-set staff numbers campaigns never dial; live campaigns refuse to run until one is set.
 Attempts: a cap per lead per week and a gap between attempts. Outcomes: "Opted out" applies do-not-contact and

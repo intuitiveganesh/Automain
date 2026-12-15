@@ -1,4 +1,4 @@
-"""Agent profiles for the Control Plane (W1, ARCHITECTURE-R4.md): the prompt, voices, models, tools, hand-off and
+"""Agent profiles for the Control Plane (W1, ARCHITECTURE.md): the prompt, voices, models, tools, hand-off and
 limits it fetches at every call start. Owners edit a draft and publish it to live; every publish is kept as a
 numbered revision that can be rolled back to. The staff number never goes in a profile: it stays in
 agent_transfers and goes only in the intent's transfer."""

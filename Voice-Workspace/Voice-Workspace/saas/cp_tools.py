@@ -1,5 +1,5 @@
 """Control Plane bridge (W3): the agent profile the Control Plane fetches at call start, and the tool gateway it
-calls during a call. Contract: ARCHITECTURE-R4.md and CONTROL_PLANE.md.
+calls during a call. Contract: ARCHITECTURE.md and CONTROL_PLANE.md.
 
 Both endpoints are signed like the events (live.verify), answer 404 while live calling is off, and only ever reach
 the bound workspace VOICE_CP_SPACE: the payload cannot name a workspace. Calling rules stay in code here; nothing

@@ -2,7 +2,7 @@
 
 A standalone web and mobile web pilot for a small admissions or reception team. The same FastAPI process serves both layouts and saves business records in SQLite. Keep this instance separate from any existing automation services. It uses no production database, workflow credentials, sample passwords or real phone numbers.
 
-**Scope** · New code lives in `saas/`. Live telephony, external n8n workflows and any separate voice service are outside this distribution. This application owns pilot accounts, practice minutes and follow-ups. The existing Control Plane remains the intended owner of live voice calls.
+**Scope** · This app is the multi-business layer: accounts, consent, agents and their profiles, documents, campaigns, follow-ups, billing and reports. Live calls run on the Control Plane voice agent, which fetches each agent's profile and calls the app's tools ([CONTROL_PLANE.md](CONTROL_PLANE.md)); the bundled `voice-engine/` is for practice and testing. The whole system is described in [ARCHITECTURE.md](../ARCHITECTURE.md) and the working rules in [GUIDELINES.md](../GUIDELINES.md).
 
 ## Run locally
 
