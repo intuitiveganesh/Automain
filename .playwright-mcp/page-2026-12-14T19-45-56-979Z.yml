@@ -1,0 +1,59 @@
+- generic [ref=f3e3]:
+  - complementary [ref=f3e321]:
+    - generic [ref=f3e322]: Your Brand
+    - button "abc owner" [ref=f3e326] [cursor=pointer]:
+      - generic [ref=f3e330]:
+        - generic [ref=f3e331]: abc
+        - generic [ref=f3e332]: owner
+    - generic [ref=f3e335]:
+      - button "Overview" [ref=f3e336] [cursor=pointer]
+      - button "Inbox" [ref=f3e339] [cursor=pointer]
+      - button "AI agents" [ref=f3e342] [cursor=pointer]
+      - button "Calls" [ref=f3e345] [cursor=pointer]
+      - button "Leads" [ref=f3e348] [cursor=pointer]
+      - generic [ref=f3e351]: Operations
+      - button "Reports" [ref=f3e352] [cursor=pointer]
+      - button "Campaigns" [ref=f3e355] [cursor=pointer]
+      - button "Automations" [ref=f3e358] [cursor=pointer]
+      - button "Billing" [ref=f3e361] [cursor=pointer]
+      - generic [ref=f3e364]: Manage
+      - button "Settings" [ref=f3e365] [cursor=pointer]
+      - button "Platform admin" [ref=f3e368] [cursor=pointer]
+    - generic [ref=f3e372]:
+      - heading "Voice balance" [level=4] [ref=f3e373]
+      - heading "248:29 min" [level=2] [ref=f3e374]
+      - button "Manage plan" [ref=f3e375] [cursor=pointer]
+  - main [ref=f3e376]:
+    - generic [ref=f3e377]:
+      - generic [ref=f3e378]:
+        - generic [ref=f3e379]: Workspace
+        - generic [ref=f3e382]: Leads
+      - generic [ref=f3e383]:
+        - generic [ref=f3e384]: Pilot
+        - button "Refresh" [ref=f3e385] [cursor=pointer]
+        - button "DO" [ref=f3e386] [cursor=pointer]
+    - generic [ref=f3e387]:
+      - generic [ref=f3e388]:
+        - generic [ref=f3e389]:
+          - heading "Leads" [level=1] [ref=f3e390]
+          - paragraph [ref=f3e391]: Contact records and consent
+        - button "Add lead" [ref=f3e392] [cursor=pointer]
+      - button "Follow-ups" [ref=f3e396] [cursor=pointer]
+      - textbox "Search" [ref=f3e400]:
+        - /placeholder: Search name, reference or status
+      - generic [ref=f3e402]:
+        - button "Rohit Demo realty-sample-3 · Fictional tenant enquiry for a rental flat. Inbound only" [ref=f3e403] [cursor=pointer]:
+          - generic [ref=f3e404]:
+            - text: Rohit Demo
+            - generic [ref=f3e405]: realty-sample-3 · Fictional tenant enquiry for a rental flat.
+          - generic [ref=f3e406]: Inbound only
+        - button "Farah Demo realty-sample-2 · Fictional buyer. Asked for a weekend site visit. Inbound only" [ref=f3e407] [cursor=pointer]:
+          - generic [ref=f3e408]:
+            - text: Farah Demo
+            - generic [ref=f3e409]: realty-sample-2 · Fictional buyer. Asked for a weekend site visit.
+          - generic [ref=f3e410]: Inbound only
+        - button "Kiran Demo realty-sample-1 · Fictional buyer. Interested in a 2 BHK, budget to confirm. Inbound only" [ref=f3e411] [cursor=pointer]:
+          - generic [ref=f3e412]:
+            - text: Kiran Demo
+            - generic [ref=f3e413]: realty-sample-1 · Fictional buyer. Interested in a 2 BHK, budget to confirm.
+          - generic [ref=f3e414]: Inbound only

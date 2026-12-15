@@ -1,0 +1,49 @@
+- generic [ref=e3]:
+  - complementary [ref=e146]:
+    - generic [ref=e147]: Your Brand
+    - button "abc owner" [ref=e151] [cursor=pointer]:
+      - generic [ref=e155]:
+        - generic [ref=e156]: abc
+        - generic [ref=e157]: owner
+    - generic [ref=e160]:
+      - button "Overview" [ref=e161] [cursor=pointer]
+      - button "Inbox" [ref=e164] [cursor=pointer]
+      - button "AI agents" [ref=e167] [cursor=pointer]
+      - button "Calls" [ref=e170] [cursor=pointer]
+      - button "Leads" [ref=e173] [cursor=pointer]
+      - generic [ref=e176]: Operations
+      - button "Reports" [ref=e177] [cursor=pointer]
+      - button "Campaigns" [ref=e180] [cursor=pointer]
+      - button "Automations" [ref=e183] [cursor=pointer]
+      - button "Billing" [ref=e186] [cursor=pointer]
+      - generic [ref=e189]: Manage
+      - button "Settings" [ref=e190] [cursor=pointer]
+      - button "Platform admin" [ref=e193] [cursor=pointer]
+    - generic [ref=e197]:
+      - heading "Voice balance" [level=4] [ref=e198]
+      - heading "250:00 min" [level=2] [ref=e199]
+      - button "Manage plan" [ref=e200] [cursor=pointer]
+  - main [ref=e201]:
+    - generic [ref=e202]:
+      - generic [ref=e203]:
+        - generic [ref=e204]: Workspace
+        - generic [ref=e207]: AI agents
+      - generic [ref=e208]:
+        - generic [ref=e209]: Pilot
+        - button "Refresh" [ref=e210] [cursor=pointer]
+        - button "DO" [ref=e211] [cursor=pointer]
+    - generic [ref=e212]:
+      - generic [ref=e213]:
+        - generic [ref=e214]:
+          - heading "AI agents" [level=1] [ref=e215]
+          - paragraph [ref=e216]: Customise the practice transcript and routing preferences.
+        - button "New agent" [ref=e217] [cursor=pointer]
+      - generic [ref=e221]:
+        - generic [ref=e222]: active
+        - heading "Property advisor" [level=2] [ref=e227]
+        - paragraph [ref=e228]: Revision 1 · LiveKit
+        - generic [ref=e229]: Hello, I am the AI assistant at the abc property desk. Are you looking to buy or rent?
+        - generic [ref=e230]:
+          - button "Configure" [ref=e231] [cursor=pointer]
+          - button "Test call" [ref=e232] [cursor=pointer]
+      - generic [ref=e235]: All calls are scripted practice. Provider choices are saved as preferences. The sandbox bridge uses the draft profile configured on the server.

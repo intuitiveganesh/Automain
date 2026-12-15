@@ -1,0 +1,7 @@
+- generic [ref=f17e5]:
+  - generic [ref=f17e6]: Your Brand
+  - heading "Set up your workspace" [level=1] [ref=f17e10]
+  - paragraph [ref=f17e11]: Choose a business name and a trial plan. You can invite staff after setup.
+  - button "Create workspace" [ref=f17e12] [cursor=pointer]
+  - button "Join with invitation" [ref=f17e15] [cursor=pointer]
+  - button "Sign out" [ref=f17e16] [cursor=pointer]

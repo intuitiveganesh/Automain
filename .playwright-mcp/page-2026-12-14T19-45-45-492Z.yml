@@ -1,0 +1,97 @@
+- generic [ref=f3e3]:
+  - complementary [ref=f3e4]:
+    - generic [ref=f3e5]: Your Brand
+    - button "abc owner" [ref=f3e9] [cursor=pointer]:
+      - generic [ref=f3e13]:
+        - generic [ref=f3e14]: abc
+        - generic [ref=f3e15]: owner
+    - generic [ref=f3e18]:
+      - button "Overview" [ref=f3e19] [cursor=pointer]
+      - button "Inbox" [ref=f3e22] [cursor=pointer]
+      - button "AI agents" [ref=f3e25] [cursor=pointer]
+      - button "Calls" [ref=f3e28] [cursor=pointer]
+      - button "Leads" [ref=f3e31] [cursor=pointer]
+      - generic [ref=f3e34]: Operations
+      - button "Reports" [ref=f3e35] [cursor=pointer]
+      - button "Campaigns" [ref=f3e38] [cursor=pointer]
+      - button "Automations" [ref=f3e41] [cursor=pointer]
+      - button "Billing" [ref=f3e44] [cursor=pointer]
+      - generic [ref=f3e47]: Manage
+      - button "Settings" [ref=f3e48] [cursor=pointer]
+      - button "Platform admin" [ref=f3e51] [cursor=pointer]
+    - generic [ref=f3e55]:
+      - heading "Voice balance" [level=4] [ref=f3e56]
+      - heading "248:29 min" [level=2] [ref=f3e57]
+      - button "Manage plan" [ref=f3e58] [cursor=pointer]
+  - main [ref=f3e59]:
+    - generic [ref=f3e60]:
+      - generic [ref=f3e61]:
+        - generic [ref=f3e62]: Workspace
+        - generic [ref=f3e65]: Overview
+      - generic [ref=f3e66]:
+        - generic [ref=f3e67]: Pilot
+        - button "Refresh" [ref=f3e68] [cursor=pointer]
+        - button "DO" [ref=f3e69] [cursor=pointer]
+    - generic [ref=f3e70]:
+      - generic [ref=f3e71]:
+        - generic [ref=f3e72]:
+          - heading "Overview" [level=1] [ref=f3e73]
+          - paragraph [ref=f3e74]: abc · 2 active agents
+        - button "Test call" [ref=f3e75] [cursor=pointer]
+      - generic [ref=f3e78]:
+        - generic [ref=f3e79]:
+          - generic [ref=f3e80]: Calls
+          - generic [ref=f3e85]: "1"
+        - generic [ref=f3e86]:
+          - generic [ref=f3e87]: Bookings
+          - generic [ref=f3e92]: "0"
+        - generic [ref=f3e93]:
+          - generic [ref=f3e94]: Leads
+          - generic [ref=f3e99]: "3"
+        - generic [ref=f3e100]:
+          - generic [ref=f3e101]: Minutes left
+          - generic [ref=f3e106]: 248:29
+      - generic [ref=f3e107]:
+        - generic [ref=f3e108]:
+          - heading "Call activity" [level=2] [ref=f3e109]
+          - paragraph [ref=f3e110]: Last seven days · IST
+          - generic [ref=f3e111]:
+            - generic [ref=f3e112]:
+              - generic [ref=f3e113]: "4"
+              - generic [ref=f3e114]: "3"
+              - generic [ref=f3e115]: "2"
+              - generic [ref=f3e116]: "1"
+              - generic [ref=f3e117]: "0"
+            - generic [ref=f3e118]:
+              - generic [ref=f3e119]:
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "0 calls"
+                - generic "1 calls" [ref=f3e120]
+              - generic [ref=f3e121]:
+                - generic [ref=f3e122]: Wed
+                - generic [ref=f3e123]: Thu
+                - generic [ref=f3e124]: Fri
+                - generic [ref=f3e125]: Sat
+                - generic [ref=f3e126]: Sun
+                - generic [ref=f3e127]: Mon
+                - generic [ref=f3e128]: Tue
+        - generic [ref=f3e129]:
+          - generic [ref=f3e130]:
+            - heading "Follow-ups 0" [level=2] [ref=f3e131]:
+              - text: Follow-ups
+              - generic [ref=f3e132]: "0"
+            - button "Open inbox" [ref=f3e133] [cursor=pointer]
+          - generic [ref=f3e134]: No follow-ups here yet.
+      - generic [ref=f3e135]:
+        - generic [ref=f3e136]:
+          - heading "Recent calls" [level=2] [ref=f3e137]
+          - button "View all" [ref=f3e138] [cursor=pointer]
+        - button "Rohit Demo 15 Dec, 1:00 am · AI receptionist · Marathi · 1:31 Answered" [ref=f3e139] [cursor=pointer]:
+          - generic [ref=f3e140]:
+            - text: Rohit Demo
+            - generic [ref=f3e141]: 15 Dec, 1:00 am · AI receptionist · Marathi · 1:31
+          - generic [ref=f3e142]: Answered

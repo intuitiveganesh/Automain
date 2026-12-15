@@ -1,0 +1,11 @@
+- generic [ref=f24e23]:
+  - generic [ref=f24e24]: Your Brand
+  - generic [ref=f24e28]:
+    - heading "Two-factor sign-in" [level=1] [ref=f24e29]
+    - paragraph [ref=f24e30]: Enter the code from your authenticator app. Lost your phone? Use one of your recovery codes.
+  - generic [ref=f24e31]:
+    - generic [ref=f24e32]:
+      - text: Authentication code · 6 digits, or a recovery code
+      - textbox "Authentication code · 6 digits, or a recovery code" [required] [ref=f24e33]
+    - button "Verify" [ref=f24e34] [cursor=pointer]
+  - button "Back to sign in" [ref=f24e35] [cursor=pointer]

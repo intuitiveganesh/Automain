@@ -1,0 +1,138 @@
+- generic [ref=f3e2]:
+  - generic [ref=f3e3]:
+    - main [ref=f3e5]:
+      - generic [ref=f3e6]:
+        - button "Sunrise Academy (demo)" [ref=f3e8] [cursor=pointer]
+        - generic [ref=f3e16]:
+          - generic [ref=f3e17]: Pilot
+          - button "DO" [ref=f3e18] [cursor=pointer]
+      - generic [ref=f3e19]:
+        - generic [ref=f3e20]:
+          - generic [ref=f3e21]:
+            - heading "Overview" [level=1] [ref=f3e22]
+            - paragraph [ref=f3e23]: Sunrise Academy (demo) · 1 active agents
+          - button "Test call" [ref=f3e24] [cursor=pointer]
+        - generic [ref=f3e27]:
+          - generic [ref=f3e28]:
+            - generic [ref=f3e29]: Calls
+            - generic [ref=f3e34]: "76"
+          - generic [ref=f3e35]:
+            - generic [ref=f3e36]: Bookings
+            - generic [ref=f3e41]: "17"
+          - generic [ref=f3e42]:
+            - generic [ref=f3e43]: Leads
+            - generic [ref=f3e48]: "8"
+          - generic [ref=f3e49]:
+            - generic [ref=f3e50]: Minutes left
+            - generic [ref=f3e55]: 184:44
+        - generic [ref=f3e56]:
+          - generic [ref=f3e57]:
+            - heading "Call activity" [level=2] [ref=f3e58]
+            - paragraph [ref=f3e59]: Last seven days · IST
+            - generic [ref=f3e60]:
+              - generic [ref=f3e61]:
+                - generic [ref=f3e62]: "12"
+                - generic [ref=f3e63]: "9"
+                - generic [ref=f3e64]: "6"
+                - generic [ref=f3e65]: "3"
+                - generic [ref=f3e66]: "0"
+              - generic [ref=f3e67]:
+                - generic [ref=f3e68]:
+                  - generic "4 calls" [ref=f3e69]
+                  - generic "4 calls" [ref=f3e70]
+                  - generic "4 calls" [ref=f3e71]
+                  - generic "1 calls" [ref=f3e72]
+                  - generic "0 calls"
+                  - generic "2 calls" [ref=f3e73]
+                  - generic "9 calls" [ref=f3e74]
+                - generic [ref=f3e75]:
+                  - generic [ref=f3e76]: Tue
+                  - generic [ref=f3e77]: Wed
+                  - generic [ref=f3e78]: Thu
+                  - generic [ref=f3e79]: Fri
+                  - generic [ref=f3e80]: Sat
+                  - generic [ref=f3e81]: Sun
+                  - generic [ref=f3e82]: Mon
+          - generic [ref=f3e83]:
+            - generic [ref=f3e84]:
+              - heading "Follow-ups 20" [level=2] [ref=f3e85]:
+                - text: Follow-ups
+                - generic [ref=f3e86]: "20"
+              - button "Open inbox" [ref=f3e87] [cursor=pointer]
+            - button "Divya Mock Return the call · Demo Owner 19 Nov, 2:20 am" [ref=f3e88] [cursor=pointer]:
+              - generic [ref=f3e89]:
+                - text: Divya Mock
+                - generic [ref=f3e90]: Return the call · Demo Owner
+              - generic [ref=f3e91]: 19 Nov, 2:20 am
+            - button "Kiran Fiction Return the call · Demo Owner 27 Nov, 2:42 am" [ref=f3e92] [cursor=pointer]:
+              - generic [ref=f3e93]:
+                - text: Kiran Fiction
+                - generic [ref=f3e94]: Return the call · Demo Owner
+              - generic [ref=f3e95]: 27 Nov, 2:42 am
+            - button "Divya Mock Return the call · Demo Owner 2 Dec, 7:20 am" [ref=f3e96] [cursor=pointer]:
+              - generic [ref=f3e97]:
+                - text: Divya Mock
+                - generic [ref=f3e98]: Return the call · Demo Owner
+              - generic [ref=f3e99]: 2 Dec, 7:20 am
+            - button "Neha Example Confirm visit · Demo Owner 3 Dec, 6:18 am" [ref=f3e100] [cursor=pointer]:
+              - generic [ref=f3e101]:
+                - text: Neha Example
+                - generic [ref=f3e102]: Confirm visit · Demo Owner
+              - generic [ref=f3e103]: 3 Dec, 6:18 am
+        - generic [ref=f3e104]:
+          - generic [ref=f3e105]:
+            - heading "Recent calls" [level=2] [ref=f3e106]
+            - button "View all" [ref=f3e107] [cursor=pointer]
+          - button "Meera Test 14 Dec, 9:08 pm · Admissions counsellor · Marathi · 1:31 Callback" [ref=f3e108] [cursor=pointer]:
+            - generic [ref=f3e109]:
+              - text: Meera Test
+              - generic [ref=f3e110]: 14 Dec, 9:08 pm · Admissions counsellor · Marathi · 1:31
+            - generic [ref=f3e111]: Callback
+          - button "Arjun Placeholder 14 Dec, 9:08 pm · Admissions counsellor · Marathi · 1:31 Callback" [ref=f3e112] [cursor=pointer]:
+            - generic [ref=f3e113]:
+              - text: Arjun Placeholder
+              - generic [ref=f3e114]: 14 Dec, 9:08 pm · Admissions counsellor · Marathi · 1:31
+            - generic [ref=f3e115]: Callback
+          - button "Neha Example 14 Dec, 9:08 pm · Admissions counsellor · Marathi · 1:31 Callback" [ref=f3e116] [cursor=pointer]:
+            - generic [ref=f3e117]:
+              - text: Neha Example
+              - generic [ref=f3e118]: 14 Dec, 9:08 pm · Admissions counsellor · Marathi · 1:31
+            - generic [ref=f3e119]: Callback
+          - button "Kiran Fiction 14 Dec, 9:08 pm · Admissions counsellor · Marathi · 1:31 Callback" [ref=f3e120] [cursor=pointer]:
+            - generic [ref=f3e121]:
+              - text: Kiran Fiction
+              - generic [ref=f3e122]: 14 Dec, 9:08 pm · Admissions counsellor · Marathi · 1:31
+            - generic [ref=f3e123]: Callback
+          - button "Ravi Sample 14 Dec, 9:08 pm · Admissions counsellor · Marathi · 1:31 Callback" [ref=f3e124] [cursor=pointer]:
+            - generic [ref=f3e125]:
+              - text: Ravi Sample
+              - generic [ref=f3e126]: 14 Dec, 9:08 pm · Admissions counsellor · Marathi · 1:31
+            - generic [ref=f3e127]: Callback
+    - generic [ref=f3e128]:
+      - button "Home" [ref=f3e129] [cursor=pointer]
+      - button "Inbox" [ref=f3e132] [cursor=pointer]
+      - button "Calls" [ref=f3e135] [cursor=pointer]
+      - button "Leads" [ref=f3e138] [cursor=pointer]
+      - button "More" [ref=f3e141] [cursor=pointer]
+  - dialog "Workspace menu" [ref=f3e145]:
+    - generic [ref=f3e146]:
+      - heading "Workspace menu" [level=2] [ref=f3e147]
+      - button "Close" [active] [ref=f3e148] [cursor=pointer]
+    - generic [ref=f3e152]:
+      - generic [ref=f3e153]:
+        - button "Overview" [ref=f3e154] [cursor=pointer]
+        - button "Inbox" [ref=f3e157] [cursor=pointer]
+        - button "AI agents" [ref=f3e160] [cursor=pointer]
+        - button "Calls" [ref=f3e163] [cursor=pointer]
+        - button "Leads" [ref=f3e166] [cursor=pointer]
+        - generic [ref=f3e169]: Operations
+        - button "Reports" [ref=f3e170] [cursor=pointer]
+        - button "Campaigns" [ref=f3e173] [cursor=pointer]
+        - button "Automations" [ref=f3e176] [cursor=pointer]
+        - button "Billing" [ref=f3e179] [cursor=pointer]
+        - generic [ref=f3e182]: Manage
+        - button "Settings" [ref=f3e183] [cursor=pointer]
+        - button "Platform admin" [ref=f3e186] [cursor=pointer]
+      - button "Refresh" [ref=f3e189] [cursor=pointer]
+      - button "Switch workspace" [ref=f3e190] [cursor=pointer]
+      - button "Sign out" [ref=f3e191] [cursor=pointer]

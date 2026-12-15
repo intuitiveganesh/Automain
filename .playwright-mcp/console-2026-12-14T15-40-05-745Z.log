@@ -1,0 +1,1 @@
+[   13355ms] [ERROR] Failed to load resource: the server responded with a status of 422 (Unprocessable Entity) @ http://127.0.0.1:8135/api/spaces/c1cb20d7c3f8839f3ccb790c/reports?from=2026-01-01&to=2026-12-14:1

@@ -1,0 +1,253 @@
+- generic [ref=f1e3]:
+  - complementary [ref=f1e4]:
+    - generic [ref=f1e5]: Your Brand
+    - button "Sunrise Academy (demo) owner" [ref=f1e9] [cursor=pointer]:
+      - generic [ref=f1e13]:
+        - generic [ref=f1e14]: Sunrise Academy (demo)
+        - generic [ref=f1e15]: owner
+    - generic [ref=f1e18]:
+      - button "Overview" [ref=f1e19] [cursor=pointer]
+      - button "Inbox" [ref=f1e22] [cursor=pointer]
+      - button "AI agents" [ref=f1e25] [cursor=pointer]
+      - button "Calls" [ref=f1e28] [cursor=pointer]
+      - button "Leads" [ref=f1e31] [cursor=pointer]
+      - generic [ref=f1e34]: Operations
+      - button "Reports" [ref=f1e35] [cursor=pointer]
+      - button "Campaigns" [ref=f1e38] [cursor=pointer]
+      - button "Automations" [ref=f1e41] [cursor=pointer]
+      - button "Billing" [ref=f1e44] [cursor=pointer]
+      - generic [ref=f1e47]: Manage
+      - button "Settings" [ref=f1e48] [cursor=pointer]
+      - button "Platform admin" [ref=f1e51] [cursor=pointer]
+    - generic [ref=f1e55]:
+      - heading "Voice balance" [level=4] [ref=f1e56]
+      - heading "184:44 min" [level=2] [ref=f1e57]
+      - button "Manage plan" [ref=f1e58] [cursor=pointer]
+  - main [ref=f1e59]:
+    - generic [ref=f1e60]:
+      - generic [ref=f1e61]:
+        - generic [ref=f1e62]: Workspace
+        - generic [ref=f1e65]: Reports
+      - generic [ref=f1e66]:
+        - generic [ref=f1e67]: Pilot
+        - button "Refresh" [ref=f1e68] [cursor=pointer]
+        - button "DO" [ref=f1e69] [cursor=pointer]
+    - generic [ref=f1e70]:
+      - generic [ref=f1e71]:
+        - generic [ref=f1e72]:
+          - heading "Reports" [level=1] [ref=f1e73]
+          - paragraph [ref=f1e74]: Counted from recorded calls, follow-ups and the minutes ledger · IST days
+        - link "Export CSV" [ref=f1e75] [cursor=pointer]:
+          - /url: api/spaces/c1cb20d7c3f8839f3ccb790c/reports.csv?from=2026-12-08&to=2026-12-14
+      - group "Date range" [ref=f1e76]:
+        - button "7 days" [pressed] [ref=f1e77] [cursor=pointer]
+        - button "30 days" [ref=f1e78] [cursor=pointer]
+        - button "This month" [ref=f1e79] [cursor=pointer]
+      - generic [ref=f1e80]:
+        - generic [ref=f1e81]:
+          - text: From
+          - textbox "From" [ref=f1e82]: 2026-12-08
+        - generic [ref=f1e83]:
+          - text: To
+          - textbox "To" [ref=f1e84]: 2026-12-14
+        - button "Apply dates" [ref=f1e85] [cursor=pointer]
+      - paragraph [ref=f1e86]: 8 Dec – 14 Dec 2026 · 7 days · Asia/Kolkata
+      - generic [ref=f1e87]:
+        - generic [ref=f1e88]:
+          - generic [ref=f1e89]:
+            - generic [ref=f1e90]: Calls
+            - generic [ref=f1e95]: "24"
+            - paragraph [ref=f1e96]: 24 practice · 0 live
+          - generic [ref=f1e97]:
+            - generic [ref=f1e98]: Escalated
+            - generic [ref=f1e103]: 4.2%
+            - paragraph [ref=f1e104]: 1 of 24 calls
+          - generic [ref=f1e105]:
+            - generic [ref=f1e106]: Follow-ups resolved
+            - generic [ref=f1e111]: 15 of 22
+            - paragraph [ref=f1e112]: 7 open · 2 overdue
+          - generic [ref=f1e113]:
+            - generic [ref=f1e114]: Minutes used
+            - generic [ref=f1e119]: 36:24 min
+            - paragraph [ref=f1e120]: Debited for calls, min:sec
+        - generic [ref=f1e121]:
+          - generic [ref=f1e122]:
+            - heading "Calls per day" [level=2] [ref=f1e123]
+            - paragraph [ref=f1e124]: Practice and live calls by the IST day they were recorded
+            - generic [ref=f1e125]:
+              - generic [aria-hidden] [ref=f1e126]:
+                - generic [ref=f1e127]: "12"
+                - generic [ref=f1e128]: "9"
+                - generic [ref=f1e129]: "6"
+                - generic [ref=f1e130]: "3"
+                - generic [ref=f1e131]: "0"
+              - generic [ref=f1e132]:
+                - 'img "Bar chart of calls per day: 24 calls in 7 days. The daily numbers are in the table below." [ref=f1e134]':
+                  - 'generic "8 Dec: 4 practice, 0 live" [ref=f1e135]'
+                  - 'generic "9 Dec: 4 practice, 0 live" [ref=f1e137]'
+                  - 'generic "10 Dec: 4 practice, 0 live" [ref=f1e139]'
+                  - 'generic "11 Dec: 1 practice, 0 live" [ref=f1e141]'
+                  - 'generic "12 Dec: 0 practice, 0 live"'
+                  - 'generic "13 Dec: 2 practice, 0 live" [ref=f1e143]'
+                  - 'generic "14 Dec: 9 practice, 0 live" [ref=f1e145]'
+                - generic [aria-hidden] [ref=f1e147]:
+                  - generic [ref=f1e148]: 8 Dec
+                  - generic [ref=f1e149]: 11 Dec
+                  - generic [ref=f1e150]: 14 Dec
+            - generic [ref=f1e151]:
+              - generic [ref=f1e152]: Practice
+              - generic [ref=f1e154]: Live
+            - group [ref=f1e156]:
+              - generic "Show daily numbers" [ref=f1e157] [cursor=pointer]
+          - generic [ref=f1e158]:
+            - heading "Minutes used per day" [level=2] [ref=f1e159]
+            - paragraph [ref=f1e160]: Call debits from the minutes ledger
+            - generic [ref=f1e161]:
+              - generic [aria-hidden] [ref=f1e162]:
+                - generic [ref=f1e163]: "16"
+                - generic [ref=f1e164]: "12"
+                - generic [ref=f1e165]: "8"
+                - generic [ref=f1e166]: "4"
+                - generic [ref=f1e167]: "0"
+              - generic [ref=f1e168]:
+                - 'img "Line chart of minutes used per day: 36:24 minutes in 7 days. The daily numbers are in the table below." [ref=f1e170]'
+                - generic [aria-hidden] [ref=f1e173]:
+                  - generic [ref=f1e174]: 8 Dec
+                  - generic [ref=f1e175]: 11 Dec
+                  - generic [ref=f1e176]: 14 Dec
+            - group [ref=f1e177]:
+              - generic "Show daily numbers" [ref=f1e178] [cursor=pointer]
+        - generic [ref=f1e179]:
+          - generic [ref=f1e180]:
+            - heading "Calls by outcome" [level=2] [ref=f1e181]
+            - paragraph [ref=f1e182]: Count and share of calls
+            - list [ref=f1e183]:
+              - listitem [ref=f1e184]:
+                - generic [ref=f1e185]:
+                  - generic [ref=f1e186]: Callback
+                  - generic [ref=f1e187]: 17 · 70.8%
+              - listitem [ref=f1e190]:
+                - generic [ref=f1e191]:
+                  - generic [ref=f1e192]: Booked
+                  - generic [ref=f1e193]: 4 · 16.7%
+              - listitem [ref=f1e196]:
+                - generic [ref=f1e197]:
+                  - generic [ref=f1e198]: Answered
+                  - generic [ref=f1e199]: 2 · 8.3%
+              - listitem [ref=f1e202]:
+                - generic [ref=f1e203]:
+                  - generic [ref=f1e204]: Escalated
+                  - generic [ref=f1e205]: 1 · 4.2%
+          - generic [ref=f1e208]:
+            - heading "Calls by language" [level=2] [ref=f1e209]
+            - paragraph [ref=f1e210]: Count and share of calls
+            - list [ref=f1e211]:
+              - listitem [ref=f1e212]:
+                - generic [ref=f1e213]:
+                  - generic [ref=f1e214]: Marathi
+                  - generic [ref=f1e215]: 12 · 50%
+              - listitem [ref=f1e218]:
+                - generic [ref=f1e219]:
+                  - generic [ref=f1e220]: Hindi
+                  - generic [ref=f1e221]: 7 · 29.2%
+              - listitem [ref=f1e224]:
+                - generic [ref=f1e225]:
+                  - generic [ref=f1e226]: English
+                  - generic [ref=f1e227]: 5 · 20.8%
+        - generic [ref=f1e230]:
+          - generic [ref=f1e231]:
+            - heading "Follow-up response" [level=2] [ref=f1e232]
+            - paragraph [ref=f1e233]: Follow-ups from calls in this range, as they stand now
+            - generic [ref=f1e234]:
+              - generic [ref=f1e235]:
+                - heading "Created" [level=4] [ref=f1e236]
+                - paragraph [ref=f1e237]: One per call whose outcome has a next step
+              - generic [ref=f1e238]: "22"
+            - generic [ref=f1e239]:
+              - generic [ref=f1e240]:
+                - heading "Resolved" [level=4] [ref=f1e241]
+                - paragraph [ref=f1e242]: Marked completed
+              - generic [ref=f1e243]: "15"
+            - generic [ref=f1e244]:
+              - generic [ref=f1e245]:
+                - heading "Still open" [level=4] [ref=f1e246]
+                - paragraph [ref=f1e247]: Not completed yet
+              - generic [ref=f1e248]: "7"
+            - generic [ref=f1e249]:
+              - generic [ref=f1e250]:
+                - heading "Overdue" [level=4] [ref=f1e251]
+                - paragraph [ref=f1e252]: Open and past the due time
+              - generic [ref=f1e253]: "2"
+            - generic [ref=f1e254]:
+              - generic [ref=f1e255]:
+                - heading "Median time to resolve" [level=4] [ref=f1e256]
+                - paragraph [ref=f1e257]: From the call to the follow-up being completed
+              - generic [ref=f1e258]: 11.6 h
+            - generic [ref=f1e259]:
+              - generic [ref=f1e260]:
+                - heading "90th percentile" [level=4] [ref=f1e261]
+                - paragraph [ref=f1e262]: Nine in ten were resolved within this time
+              - generic [ref=f1e263]: 1.4 days
+            - paragraph [ref=f1e264]: Measured on 15 resolved follow-ups.
+          - generic [ref=f1e265]:
+            - heading "WhatsApp jobs" [level=2] [ref=f1e266]
+            - paragraph [ref=f1e267]: Status of WhatsApp actions queued after calls in this range
+            - list [ref=f1e268]:
+              - listitem [ref=f1e269]:
+                - generic [ref=f1e270]:
+                  - generic [ref=f1e271]: delivered
+                  - generic [ref=f1e272]: 5 · 45.5%
+              - listitem [ref=f1e275]:
+                - generic [ref=f1e276]:
+                  - generic [ref=f1e277]: failed
+                  - generic [ref=f1e278]: 2 · 18.2%
+              - listitem [ref=f1e281]:
+                - generic [ref=f1e282]:
+                  - generic [ref=f1e283]: queued
+                  - generic [ref=f1e284]: 4 · 36.4%
+        - generic [ref=f1e287]:
+          - heading "Purchases" [level=2] [ref=f1e288]
+          - paragraph [ref=f1e289]: Paid orders in this range · owners only
+          - generic [ref=f1e290]:
+            - generic [ref=f1e291]:
+              - heading "Minutes bought" [level=4] [ref=f1e292]
+              - paragraph [ref=f1e293]: Credited by paid orders; trial minutes are not included
+            - generic [ref=f1e294]: 50:00 min
+          - generic [ref=f1e295]:
+            - generic [ref=f1e296]:
+              - heading "Paid orders" [level=4] [ref=f1e297]
+              - paragraph [ref=f1e298]: Test or practice payments
+            - generic [ref=f1e299]: "1"
+          - generic [ref=f1e300]:
+            - generic [ref=f1e301]:
+              - heading "Order total" [level=4] [ref=f1e302]
+              - paragraph [ref=f1e303]: Sum of paid orders
+            - generic [ref=f1e304]: ₹399
+        - generic [ref=f1e305]:
+          - heading "Campaigns" [level=2] [ref=f1e306]
+          - paragraph [ref=f1e307]: Campaigns created in this range · each contact as it stands now
+          - region "Campaign results" [ref=f1e308]:
+            - table "Campaign results" [ref=f1e309]:
+              - caption [ref=f1e310]: Campaign results
+              - rowgroup [ref=f1e311]:
+                - row [ref=f1e312]:
+                  - columnheader "Campaign" [ref=f1e313]
+                  - columnheader "Contacts" [ref=f1e314]
+                  - columnheader "Dialed" [ref=f1e315]
+                  - columnheader "Completed" [ref=f1e316]
+                  - columnheader "Not reached" [ref=f1e317]
+                  - columnheader "Queued" [ref=f1e318]
+                  - columnheader "Excluded" [ref=f1e319]
+              - rowgroup [ref=f1e320]:
+                - row [ref=f1e321]:
+                  - rowheader "December open day done Marathi" [ref=f1e322]:
+                    - text: December open day
+                    - generic [ref=f1e323]:
+                      - generic [ref=f1e324]: done
+                      - text: Marathi
+                  - cell "6" [ref=f1e325]
+                  - cell "6" [ref=f1e326]
+                  - cell "6" [ref=f1e327]
+                  - cell "0" [ref=f1e328]
+                  - cell "0" [ref=f1e329]
+                  - cell "0" [ref=f1e330]
