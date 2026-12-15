@@ -1,6 +1,6 @@
 # Architecture
 
-Status: as built on `platform-baseline` (release 4, December 2026). This document describes the whole system. The wire contract with the Control Plane is in [saas/CONTROL_PLANE.md](saas/CONTROL_PLANE.md). How to work on the code is in [GUIDELINES.md](GUIDELINES.md).
+Status: as built on `dev` (release 4, December 2026). This document describes the whole system. The wire contract with the Control Plane is in [saas/CONTROL_PLANE.md](saas/CONTROL_PLANE.md). How to work on the code is in [GUIDELINES.md](GUIDELINES.md).
 
 ## 1. What the product is
 
