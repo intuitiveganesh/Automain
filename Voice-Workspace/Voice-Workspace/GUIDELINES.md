@@ -14,7 +14,7 @@ How to build, test and ship changes to this platform. Read [ARCHITECTURE.md](ARC
 
 - One module per bounded context (see the table in ARCHITECTURE.md §3). Put new behaviour in the module that owns it; create a new module only for a new context, and give it one router.
 - Register routers in `app.py`. A server-to-server endpoint that signs its own requests goes in the `SIGNED` set and enforces its own body limit.
-- **Schema:** add new tables only, in a commented block (`-- <Feature> …` / `-- End <Feature>.`) before the `CREATE INDEX` lines. Never `ALTER` or drop; `user_version` stays `1`. Key workspace tables by `space` with foreign keys.
+- **Schema:** add new tables only, in a commented block (`-- <Feature> …` / `-- End <Feature>.`) after the last feature block, before the final shared indexes and `PRAGMA user_version=1;`. Never `ALTER` or drop; `user_version` stays `1`. Key workspace tables by `space` with foreign keys.
 - **UI:** `static/app.js` is one file with no build step and no `import`/`export`. Add a feature as one block marked `// --- <Feature> ---` / `// --- end <Feature> ---` with one-line hooks elsewhere (nav, handlers map). Reuse `item`, `pill`, `btn`, `panel`, `info`, `esc`. Escape every piece of user or server text with `esc()` or a helper that escapes.
 - **Catalog changes** (languages, outcomes, actions, plans, templates, packs) are JSON in `solutions/`, not code. Packs inherit `default.json`. Built-in and compliance outcomes cannot be removed by owners.
 

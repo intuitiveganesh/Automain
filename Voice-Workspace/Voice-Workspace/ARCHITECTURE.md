@@ -45,7 +45,7 @@ Design rule, from the voice agent design in `/abc`: **the brain is ours, the voi
 | | `core.py` | DB connection and transactions, `member()` access check, `once()` idempotency, audit, phone helpers |
 | | `limits.py` | Body size limit (64 KB; 256 KB for document upload) and per-client rate limit |
 | | `backup.py` | Verified SQLite backup |
-| Identity | `identity.py`, `security.py` | Setup code, invitations, sessions, roles (owner, staff, operator), TOTP 2FA, password reset, platform hold, optional local dev login |
+| Identity | `identity.py`, `security.py` | Setup code, invitations, sessions, roles (owner, staff, operator), TOTP 2FA, password reset, platform hold |
 | Catalog | `solutions.py`, `solutions/` | Industry packs as data: languages, outcomes, actions, plans, templates, sample leads, calling hours |
 | Business | `business.py` | Agents, leads, consent, do-not-contact, tasks, practice calls, campaigns, `record_call` (shared by practice and live) |
 | Agent brain config | `profiles.py` | Agent **profile** (`voice.profile/1`): prompt template with slots, voices, models, tools, hand-off, limits; draft → publish, revisions, rollback |
@@ -66,7 +66,7 @@ Design rule, from the voice agent design in `/abc`: **the brain is ours, the voi
 
 ## 4. Data model
 
-SQLite, one file (`VOICE_DB`), 61 tables, all keyed by workspace (`space`) except platform tables. Schema changes are **new tables only**; `PRAGMA user_version` stays `1`.
+SQLite, one file (`VOICE_DB`), 61 tables plus one FTS5 virtual table (`source_chunks`), all keyed by workspace (`space`) except platform tables. Schema changes are **new tables only**; `PRAGMA user_version` stays `1`.
 
 | Group | Tables |
 |---|---|
@@ -91,8 +91,8 @@ Personal data: phone numbers live only in `lead_phones`, `protected_numbers` and
 4. Owner previews the prompt with a sample caller and **publishes** draft → live (owner only, idempotent, audited). Rollback publishes an old revision as a new one.
 
 ### 5.2 Outbound campaign call (live)
-1. Owner runs a campaign. `live.prepare` checks: workspace not paused or held, inside calling hours (IST), agent active, at least one protected number (fail-safe), per lead opt-in, do-not-contact, phone, not protected, ≤ 3 attempts per number in 7 days, ≥ 4 h since the last, balance covers one minute per call in flight.
-2. Up to 10 intents per run go to `POST {VOICE_CP_URL}/v1/calls` with `profile: "<agent>@live"`, slots (lead name, reference, dates and outcomes of the last two calls) and the optional transfer block. No DB transaction is open during the HTTP call.
+1. Owner runs a campaign. Checks in order: inside calling hours (IST); workspace not paused or held; at least one protected number (fail-safe); agent active; then per lead: opt-in, do-not-contact, phone, not protected, at most 3 attempts per number in 7 days (practice and live campaign calls both count), and at least 4 h since the last (otherwise the lead stays queued); finally the balance must cover one minute per call in flight.
+2. Each run takes up to 10 leads (excluded ones count, so it may send fewer intents) to `POST {VOICE_CP_URL}/v1/calls` with `profile: "<agent>@live"` when the agent has a published live profile (else the configured sandbox profile, `VOICE_CP_PROFILE`), slots (lead name, reference, dates and outcomes of the last two calls) and the optional transfer block. No DB transaction is open during the HTTP call.
 3. The voice agent fetches `GET /api/control-plane/agents/{agent}/profile?stage=live` (signed) and talks to the caller.
 4. During the call it uses tools through `POST /api/control-plane/tools` (signed, idempotent by tool-call id, gated by the live profile's tools).
 5. At the end it sends `call.completed` (or `call.failed`). The app records the call through `business.record_call`, bills connected seconds, writes the cost ledger, latency and recording key, applies opt-out or deletion outcomes, creates the follow-up task and queues message rules.
@@ -101,7 +101,7 @@ Personal data: phone numbers live only in `lead_phones`, `protected_numbers` and
 Same as 5.2 from step 3, without an intent. The lead is found by number, or created with **no** opt-in.
 
 ### 5.4 Practice call
-The app simulates the conversation with `knowledge.py` (approved answers only, no AI, no network) and records it through the same `record_call` and billing path, so practice and live cannot drift.
+The app simulates the conversation with `knowledge.py` (approved answers only, no AI, no network) and records it through the same `record_call` and debit function, so practice and live cannot drift. Practice needs the full balance (402 otherwise); live debits what is available and audits any shortfall.
 
 ### 5.5 After a call
 Message rules turn an outcome into jobs (WhatsApp, Sheets, CRM, calendar, email). The worker re-checks consent and do-not-contact at send time. WhatsApp goes to Meta only when configured; other actions go to n8n with an HMAC signature and Postgres replay protection.
@@ -136,7 +136,7 @@ Message rules turn an outcome into jobs (WhatsApp, Sheets, CRM, calendar, email)
 
 | Boundary | Control |
 |---|---|
-| Browser → app | Session cookie, `X-Voice-Client: web` plus same `Origin` on every write, strict CSP, TOTP 2FA, rate and size limits. HSTS must be set at the TLS proxy; the app does not send it |
+| Browser → app | Session cookie; every write needs `X-Voice-Client: web`, a cross-site fetch is refused and `Origin` must match when present (signed server endpoints are exempt); strict CSP, TOTP 2FA, rate and size limits. HSTS must be set at the TLS proxy; the app does not send it |
 | Owner vs staff vs operator | `member(db, request, space, owner=…)` inside every transaction; operator routes check `operator()`; owners never see provider costs or margin |
 | Workspace isolation | Every query is scoped by `space`; signed Control Plane traffic always lands in `VOICE_CP_SPACE`, and payloads cannot name a workspace |
 | Control Plane → app | HMAC-SHA256 over `time + "." + body` (or `"GET " + path + "?" + query`), ±300 s, constant-time compare, strict pydantic models (unknown fields 422), replay tables (`cp_events`, `cp_tool_calls`) |
@@ -153,7 +153,7 @@ Everything external is **off** until all of its settings are present. A half-set
 | Feature | Settings |
 |---|---|
 | Core | `VOICE_DB`, `VOICE_SETUP_CODE`, `VOICE_ORIGIN`, `VOICE_HOSTS`, `VOICE_HTTPS`, `VOICE_RATE_LIMIT`, `VOICE_SOLUTIONS`, `VOICE_CALLING_HOURS` (operator test override) |
-| Local only | `VOICE_DEV_LOGIN=1` (refused with `VOICE_HTTPS=1` or a non-loopback host; never committed to the shared branch) |
+| Local only | A password-free dev login exists on an unpushed local branch for the owner's machine; it is not part of this code |
 | Email | `VOICE_SMTP_HOST`, `VOICE_SMTP_PORT`, `VOICE_SMTP_USER`, `VOICE_SMTP_PASSWORD`, `VOICE_SMTP_FROM` |
 | Payments (test) | `VOICE_GATEWAY=razorpay-test`, `VOICE_RZP_KEY`, `VOICE_RZP_SECRET`, `VOICE_RZP_WEBHOOK` |
 | Live voice | `VOICE_LIVE_CALLS=1`, `VOICE_CP_SPACE`, `VOICE_CP_TENANT`, `VOICE_CP_URL`, `VOICE_CP_SECRET`, `VOICE_CP_PROFILE`, `VOICE_CP_DIAL_TIMEOUT`, `VOICE_CP_HOLD_MAX` |
