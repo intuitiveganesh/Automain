@@ -1,0 +1,31 @@
+{
+  "id": "clinic",
+  "name": "Clinic front desk",
+  "description": "Appointments, reschedules and report enquiries for a clinic or dental practice. Medical questions go to staff.",
+  "outcomes": {
+    "Rescheduled": {"next": "Confirm the new appointment slot", "due": 3600, "priority": false},
+    "Report enquiry": {"next": "Check report status and update the patient", "due": 7200, "priority": false},
+    "Urgent symptoms": {"next": "Doctor or nurse to call back now", "due": 0, "priority": true}
+  },
+  "templates": [
+    {"id": "clinic-receptionist", "name": "Clinic receptionist", "description": "Book and move appointments and answer report questions.",
+     "greeting": "Hello, I am the AI assistant at {business}. I can help with appointments and reports. How can I help?",
+     "answer": "The front desk will confirm this for you. For a medical emergency, please call 112 or go to the nearest hospital."}
+  ],
+  "prompts": {
+    "English": {"Opted out": "Please stop calling me about appointments.", "Data deletion": "Please remove my details from your clinic's contact list.",
+                "Rescheduled": "Can I move my appointment to another day?", "Report enquiry": "Are my test reports ready?",
+                "Urgent symptoms": "My fever is not going down and I need to speak to the doctor."},
+    "Hindi": {"Opted out": "कृपया अपॉइंटमेंट के लिए मुझे फोन मत कीजिए।", "Data deletion": "कृपया अपनी क्लिनिक की सूची से मेरी जानकारी हटा दीजिए।",
+              "Rescheduled": "क्या मैं अपना अपॉइंटमेंट किसी और दिन कर सकता हूँ?", "Report enquiry": "क्या मेरी जाँच की रिपोर्ट तैयार है?",
+              "Urgent symptoms": "मेरा बुखार कम नहीं हो रहा, डॉक्टर से बात करनी है।"},
+    "Marathi": {"Opted out": "कृपया अपॉइंटमेंटसाठी मला फोन करू नका.", "Data deletion": "कृपया तुमच्या क्लिनिकच्या यादीतून माझी माहिती काढून टाका.",
+                "Rescheduled": "माझी अपॉइंटमेंट दुसऱ्या कोणत्या दिवशी हलवता येईल का?", "Report enquiry": "माझे तपासणी अहवाल तयार आहेत का?",
+                "Urgent symptoms": "माझा ताप कमी होत नाही, डॉक्टरांशी बोलायचे आहे."}
+  },
+  "sample_leads": [
+    {"name": "Anita Demo", "reference": "clinic-sample-1", "note": "Fictional patient. Follow-up visit for a dental check-up."},
+    {"name": "Vikram Demo", "reference": "clinic-sample-2", "note": "Fictional patient. Waiting for blood test reports."},
+    {"name": "Sunita Demo", "reference": "clinic-sample-3", "note": "Fictional patient. Asked to move a Friday appointment."}
+  ]
+}

@@ -1,0 +1,1 @@
+livekit>=1.0,<2  # optional: only live mode joins LiveKit rooms; version to confirm

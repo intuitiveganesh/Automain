@@ -1,0 +1,760 @@
+{
+  "id": "voicePostCallIn1",
+  "name": "Voice: post-call entry",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "voice-post-call",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "238da3b9-0b3f-594b-a14c-819a61c25860",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "271f034f-cd8f-50b1-8fd5-12a5cc4197e5"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Verify the app's signed post-call event (saas/connectors.py run_job) before anything is written.\n// Needs NODE_FUNCTION_ALLOW_BUILTIN=crypto, VOICE_N8N_SECRET and VOICE_N8N_SPACE, and the Webhook's Raw Body option.\nconst crypto = require('crypto');\nconst MAX_AGE = 300;                 // seconds; older or further ahead than this is refused\nconst reject = (status, error) => [{ json: { verdict: 'reject', status, error } }];\n\nconst secret = $env.VOICE_N8N_SECRET || '';\nconst space = $env.VOICE_N8N_SPACE || '';\nif (secret.length < 16 || !space) return reject(500, 'receiver not configured');\n\nconst item = $input.first();\nconst headers = item.json.headers || {};\nif (!item.binary || !item.binary.data) return reject(500, 'raw body missing: turn on the Webhook Raw Body option');\nconst raw = await this.helpers.getBinaryDataBuffer(0, 'data');   // the exact bytes the app signed\n\nconst ts = String(headers['x-voice-time'] || '');\nconst given = String(headers['x-voice-signature'] || '');\nif (!/^[0-9]{1,12}$/.test(ts) || !/^sha256=[0-9a-f]{64}$/.test(given)) return reject(401, 'missing or malformed signature');\nconst age = Math.floor(Date.now() / 1000) - Number(ts);\nif (age > MAX_AGE || age < -MAX_AGE) return reject(401, 'stale timestamp');\nconst expected = crypto.createHmac('sha256', secret).update(ts + '.').update(raw).digest();\nif (!crypto.timingSafeEqual(expected, Buffer.from(given.slice(7), 'hex'))) return reject(401, 'bad signature');\n\nlet p;\ntry { p = JSON.parse(raw.toString('utf8')); } catch (e) { return reject(400, 'body is not JSON'); }\nif (!p || p.event !== 'call.completed' || p.version !== 2) return reject(400, 'unsupported event or version');\nif (p.workspace_id !== space) return reject(403, 'workspace not bound to this receiver');\nif (typeof p.practice !== 'boolean' || typeof p.action !== 'string') return reject(400, 'bad payload');\nif (!/^[A-Za-z0-9_-]{1,64}$/.test(String(p.action_id)) || headers['idempotency-key'] !== p.action_id)\n  return reject(400, 'action id and Idempotency-Key differ');\n\nif (!p.practice && !['sheets', 'crm', 'calendar', 'email'].includes(p.action)) return reject(422, 'unsupported action');\n// Replay protection is the Postgres claim that follows (table voice_deliveries), not workflow static data.\nreturn [{ json: { ...p, verdict: 'ok' } }];\n"
+      },
+      "id": "aeb16b21-610d-554b-860c-fa9e541916b3",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1df32d57-e19d-5f01-82e3-c5f03653e34a",
+              "leftValue": "={{ $json.verdict }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "ok"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "762dd5e8-7d94-586c-8498-26b459c1791e",
+      "name": "Verified?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: $json.error }) }}",
+        "options": {
+          "responseCode": "={{ $json.status }}"
+        }
+      },
+      "id": "948c57d5-fc71-5884-9cda-2ae0a5e626d9",
+      "name": "Respond rejected",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH claim AS (\n  INSERT INTO voice_deliveries AS d (action_id, claimed_at) VALUES ($1, now())\n  ON CONFLICT (action_id) DO UPDATE SET claimed_at = now(), attempts = d.attempts + 1\n  WHERE d.done_at IS NULL AND (d.claimed_at IS NULL OR d.claimed_at < now() - interval '300 seconds')\n  RETURNING 1)\nSELECT CASE WHEN EXISTS (SELECT 1 FROM claim) THEN 'claimed'\n            WHEN EXISTS (SELECT 1 FROM voice_deliveries WHERE action_id = $1 AND done_at IS NOT NULL) THEN 'done'\n            ELSE 'busy' END AS state",
+        "options": {
+          "queryReplacement": "={{ $json.action_id }}"
+        }
+      },
+      "id": "6a486a09-a83f-5aba-91ae-c0a0863c3d26",
+      "name": "Claim action",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        660,
+        200
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_ME",
+          "name": "Postgres (voice receiver)"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// The payload plus the claim: claimed (write now), done (answer, no write) or busy (in flight).\nreturn [{ json: { ...$('Verify signature').first().json, claim: $json.state } }];"
+      },
+      "id": "2da6d44d-1ac3-5694-a42a-1ef070fcb653",
+      "name": "Claim result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "e4d11a43-7547-57cc-8e11-f4824e7186a7",
+                    "leftValue": "={{ $json.claim }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "done"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "done"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "b3626a6f-d5bb-5143-ac4e-55f992ee17f6",
+                    "leftValue": "={{ $json.claim }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "busy"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "busy"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "b6620734-566d-5c03-9d8b-b48becfc95de",
+                    "leftValue": "={{ $json.practice }}",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    },
+                    "rightValue": ""
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "practice"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "a50ab45e-534b-50a3-991a-8a3a6ba9bdb2",
+                    "leftValue": "={{ $json.action }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "sheets"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "sheets"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "987aaa90-b102-559a-b5e2-240b238d0b73",
+                    "leftValue": "={{ $json.action }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "crm"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "crm"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "d7314414-73f5-54c9-82ca-5a790ab1f4d0",
+                    "leftValue": "={{ $json.action }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "calendar"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "calendar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "885bdcdc-4d92-5bea-9a80-93a25b64a172",
+                    "leftValue": "={{ $json.action }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "email"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "email"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "unexpected"
+        }
+      },
+      "id": "93fad4cc-4a72-57d7-af1b-ec47dd4d8f89",
+      "name": "Route",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1100,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: \"delivery in progress\" }) }}",
+        "options": {
+          "responseCode": 409
+        }
+      },
+      "id": "477e31dd-0a31-5869-8eea-ddfe6b7f8780",
+      "name": "Respond busy",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1360,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "voiceSheetsRow01",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "4e3a9a84-62dc-5853-992a-0874dee2f4c6",
+      "name": "Google Sheets",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1360,
+        200
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "voiceHubspotCrm1",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "b46d500e-1bde-5975-a8ed-4ab7e2a019bf",
+      "name": "HubSpot CRM",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1360,
+        350
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "voiceCalendarEv1",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "37d668ef-815b-5a67-8cdd-439e7c13061f",
+      "name": "Google Calendar",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1360,
+        500
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "voiceStaffEmail1",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "d94f7b8d-f448-5724-a44b-2134c67ffa49",
+      "name": "Staff email",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1360,
+        650
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE voice_deliveries SET done_at = now() WHERE action_id = $1 AND done_at IS NULL RETURNING action_id",
+        "options": {
+          "queryReplacement": "={{ $('Verify signature').first().json.action_id }}"
+        }
+      },
+      "id": "fc484b2f-3c93-54c4-9d89-9a06ee72503e",
+      "name": "Mark done",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1620,
+        200
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_ME",
+          "name": "Postgres (voice receiver)"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ accepted: $('Verify signature').first().json.action_id }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "3a89df8e-49e5-5fcd-9387-790c98f805e9",
+      "name": "Respond accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1840,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE voice_deliveries SET claimed_at = NULL WHERE action_id = $1 AND done_at IS NULL RETURNING action_id",
+        "options": {
+          "queryReplacement": "={{ $('Verify signature').first().json.action_id }}"
+        }
+      },
+      "id": "be048368-3387-515e-ad0a-9c3467377a4b",
+      "name": "Release claim",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1620,
+        600
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_ME",
+          "name": "Postgres (voice receiver)"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: \"delivery failed\" }) }}",
+        "options": {
+          "responseCode": 502
+        }
+      },
+      "id": "6bd46bfe-f25a-5edd-9b1d-575510f7aa14",
+      "name": "Respond failed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1840,
+        600
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Verified?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verified?": {
+      "main": [
+        [
+          {
+            "node": "Claim action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim action": {
+      "main": [
+        [
+          {
+            "node": "Claim result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim result": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "Respond accepted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond busy",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HubSpot CRM",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Calendar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Staff email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Release claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark done": {
+      "main": [
+        [
+          {
+            "node": "Respond accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Release claim": {
+      "main": [
+        [
+          {
+            "node": "Respond failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Mark done",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Release claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HubSpot CRM": {
+      "main": [
+        [
+          {
+            "node": "Mark done",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Release claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Calendar": {
+      "main": [
+        [
+          {
+            "node": "Mark done",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Release claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Staff email": {
+      "main": [
+        [
+          {
+            "node": "Mark done",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Release claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": false,
+    "executionTimeout": 120
+  },
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

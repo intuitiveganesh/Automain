@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#103732">
+  <meta name="description" content="Explore a simulated AI call desk with a shared inbox, multilingual drafts and follow-up tasks.">
+  <title>AI call desk</title>
+  <link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+  <aside>
+    <div class="logo" id="logo"></div>
+    <nav id="nav" aria-label="Main"></nav>
+    <div class="tail">Sample data only<br><button data-action="reset">Reset demo</button></div>
+  </aside>
+  <main>
+    <header id="head"></header>
+    <div id="app" class="pad"></div>
+  </main>
+  <dialog id="modal" aria-labelledby="dialog-title"></dialog>
+  <div id="toast" hidden class="toast" role="status"></div>
+  <noscript>Enable JavaScript to run this offline demo.</noscript>
+  <script src="src/config.js"></script>
+  <script src="src/fixtures.js"></script>
+  <script src="src/icons.js"></script>
+  <script src="src/model.js"></script>
+  <script src="src/views.js"></script>
+  <script src="src/app.js"></script>
+</body>
+</html>

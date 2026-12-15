@@ -1,0 +1,144 @@
+{
+  "id": "voiceCalendarEv1",
+  "name": "Voice: Google Calendar booking",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "acdaf3d4-7d07-5883-b5fd-2926d397d96f",
+      "name": "From voice entry",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f02cd665-2493-5a4d-9a1e-2a4b90be0bb9",
+              "leftValue": "={{ $json.outcome }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "Booked"
+            },
+            {
+              "id": "c81c53ed-7854-54c0-84f0-e40cdcacc93c",
+              "leftValue": "={{ $json.next_due }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a2a2f7a3-37cb-50be-9712-0915b5578caa",
+      "name": "Booked with a due time?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "value": "={{ $env.VOICE_CALENDAR_ID }}",
+          "mode": "id"
+        },
+        "start": "={{ $json.next_due }}",
+        "end": "={{ DateTime.fromISO($json.next_due).plus({ minutes: 30 }).toISO() }}",
+        "additionalFields": {
+          "summary": "={{ $json.next_step + ': ' + $json.lead_name + ' (' + $json.lead_reference + ')' }}",
+          "description": "={{ 'Booked on a voice call at ' + $json.call_at + ' by ' + $json.agent_name + ' for ' + $json.workspace_name + '. Action ' + $json.action_id }}"
+        }
+      },
+      "id": "6e640747-37f9-5caf-81b1-6108522503d3",
+      "name": "Create event",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        480,
+        -100
+      ],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "REPLACE_ME",
+          "name": "Google Calendar (voice)"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "aa165e3c-198d-501a-9d34-d9cdbcca804c",
+      "name": "Not booked: no event",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        480,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "From voice entry": {
+      "main": [
+        [
+          {
+            "node": "Booked with a due time?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booked with a due time?": {
+      "main": [
+        [
+          {
+            "node": "Create event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Not booked: no event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": false,
+    "executionTimeout": 120
+  },
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

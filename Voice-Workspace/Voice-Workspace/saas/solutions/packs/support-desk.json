@@ -1,0 +1,31 @@
+{
+  "id": "support-desk",
+  "name": "Customer support desk",
+  "description": "Order status, complaints and refund requests. Complaints and refunds go to a person.",
+  "outcomes": {
+    "Order status": {"next": "Share the latest order status", "due": 3600, "priority": false},
+    "Complaint": {"next": "Review the complaint and call back", "due": 1800, "priority": true},
+    "Refund request": {"next": "Human review of the refund", "due": 0, "priority": true}
+  },
+  "templates": [
+    {"id": "support-agent", "name": "Support agent", "description": "Answer order questions and pass complaints and refunds to staff.",
+     "greeting": "Hello, I am the AI assistant for {business} support. How can I help?",
+     "answer": "I will pass this to our support team, who will update you."}
+  ],
+  "prompts": {
+    "English": {"Opted out": "Please do not call me again. I will contact you if I need help.", "Data deletion": "Please delete my details from your support records.",
+                "Order status": "Where is my order?", "Complaint": "The product I received is damaged.",
+                "Refund request": "I want a refund for my order."},
+    "Hindi": {"Opted out": "कृपया मुझे दोबारा फोन मत कीजिए। ज़रूरत होगी तो मैं खुद संपर्क करूँगा।", "Data deletion": "कृपया अपने सपोर्ट रिकॉर्ड से मेरी जानकारी हटा दीजिए।",
+              "Order status": "मेरा ऑर्डर कहाँ तक पहुँचा?", "Complaint": "मुझे जो सामान मिला वह टूटा हुआ है।",
+              "Refund request": "मुझे अपने ऑर्डर का रिफंड चाहिए।"},
+    "Marathi": {"Opted out": "कृपया मला पुन्हा फोन करू नका. गरज लागल्यास मी स्वतः संपर्क करेन.", "Data deletion": "कृपया तुमच्या सपोर्ट नोंदींमधून माझी माहिती काढून टाका.",
+                "Order status": "माझी ऑर्डर कुठपर्यंत आली आहे?", "Complaint": "मला मिळालेली वस्तू खराब आहे.",
+                "Refund request": "मला माझ्या ऑर्डरचा रिफंड हवा आहे."}
+  },
+  "sample_leads": [
+    {"name": "Neha Demo", "reference": "support-sample-1", "note": "Fictional customer. Order placed last week, not yet delivered."},
+    {"name": "Arjun Demo", "reference": "support-sample-2", "note": "Fictional customer. Reported a damaged item."},
+    {"name": "Leela Demo", "reference": "support-sample-3", "note": "Fictional customer. Asked about a refund."}
+  ]
+}

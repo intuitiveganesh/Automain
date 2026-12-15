@@ -1,0 +1,17 @@
+name: voice-workspace-pilot
+services:
+  workspace:
+    build: .
+    ports:
+      - "127.0.0.1:8100:8100"
+    volumes:
+      - pilot:/var/lib/voice-workspace
+    environment:
+      - VOICE_SETUP_CODE
+      - VOICE_HTTPS
+      - VOICE_ORIGIN
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  pilot: {}
